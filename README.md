@@ -1,0 +1,92 @@
+# csep-price
+
+Theo dõi giá trên CSGOEmpire (`/withdraw/steam/market`) và gửi cảnh báo Telegram khi có item **mới** có giá **thấp hơn Recommended price** (hoặc khớp filter).
+
+Stack: Cloudflare Workers + D1 + Telegram Bot. Kiến trúc chi tiết xem [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+
+## Yêu cầu
+
+- Node.js 18+ và tài khoản Cloudflare.
+- **Telegram bot token** (tạo ở @BotFather).
+- (Tuỳ chọn, khuyến nghị) **CSGOEmpire API key** — tạo tại https://csgoempire.com/trading/apikey (cần bật 2FA). Có key thì `per_page` tăng từ 200 → 2500, bớt request và ổn định hơn.
+
+## Cài đặt
+
+```bash
+npm install
+```
+
+1. **Tạo database D1** rồi điền `database_id` vào `wrangler.toml`:
+   ```bash
+   npx wrangler d1 create csep-price
+   ```
+
+2. **Điền `CSE_DEVICE_UUID`** trong `wrangler.toml` (sinh bằng `uuidgen` hoặc `npx wrangler secret put` nếu muốn giữ kín).
+
+3. **Điền token & API key** vào `[vars]` trong `wrangler.toml`:
+   ```toml
+   TELEGRAM_BOT_TOKEN = "123456:ABC..."   # token bot từ @BotFather
+   CSE_API_KEY = ""                        # tuỳ chọn (API key CSGOEmpire)
+   ```
+
+4. **Khởi tạo bảng D1**:
+   ```bash
+   npm run db:init:remote
+   ```
+
+5. **Deploy**:
+   ```bash
+   npm run deploy
+   ```
+
+6. **Trỏ webhook Telegram** về Worker (thay `<TOKEN>` và `<WORKER_URL>`):
+   ```bash
+   curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<WORKER_URL>/telegram"
+   ```
+
+## Dùng thử
+
+- Mở bot, gõ `/start` — đăng ký để bot gửi được thông báo cho bạn.
+- **Bot chỉ gửi thông báo.** Mọi cài đặt (tạo filter, chọn tiền tệ, xem deal) đều ở **dashboard web** (đăng nhập bằng mã QR Telegram).
+- Tin thông báo kèm nút mở item: `https://csgoempire.com/item/<id>`.
+
+## Dashboard web (Vercel)
+
+Dashboard nằm trong thư mục `dashboard/` (Next.js), đăng nhập bằng **mã QR Telegram** (cùng `telegram_user_id` với bot):
+
+1. Mở dashboard → worker tạo mã QR (link `https://t.me/<bot>?start=login_<token>`, hết hạn sau 3 phút).
+2. Quét mã bằng camera điện thoại → Telegram mở bot → nhấn **Start**.
+3. Bot xác nhận qua webhook → dashboard tự đăng nhập.
+
+Không cần nhập số điện thoại, không cần `/setdomain` trong BotFather.
+
+```bash
+cd dashboard
+cp .env.example .env.local
+# Điền NEXT_PUBLIC_WORKER_URL (URL worker đã deploy) và NEXT_PUBLIC_TELEGRAM_BOT_USERNAME
+npm install
+npm run dev      # chạy local, hoặc:
+npm run build && npm start
+```
+
+Deploy lên Vercel: import repo → root directory = `dashboard`, rồi set 2 env `NEXT_PUBLIC_WORKER_URL` và `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`.
+
+### API REST của Worker (cho dashboard)
+
+| Route | Mô tả |
+|---|---|
+| `POST /api/auth/qr/start` | Tạo mã QR login (link `t.me/<bot>?start=login_<token>`) |
+| `POST /api/auth/qr/status` | Poll trạng thái; khi bot xác nhận trả session `token` (chỉ 1 lần) |
+| `POST /api/auth/telegram` | (legacy) Xác thực Telegram Login Widget → trả `token` |
+| `GET/PATCH /api/me` | Thông tin + cập nhật currency |
+| `GET/POST /api/filters` | List / tạo filter |
+| `PATCH/DELETE /api/filters/:id` | Sửa / xoá filter |
+| `GET /api/deals` | Lịch sử deal |
+
+Tất cả (trừ `/api/auth/*`) cần header `Authorization: Bearer <token>`.
+
+## Lưu ý
+
+- **Lần chạy cron đầu tiên là "baseline"** (ghi nhận các item hiện có, không gửi thông báo) để tránh bùng nổ tin nhắn. Từ lần sau mới báo item **mới**.
+- Tần suất poll mặc định mỗi **3 phút** (sửa `crons` trong `wrangler.toml`).
+- Tỷ giá coin→USD/EUR/GBP lấy từ chính CSGOEmpire (`/api/v2/metadata/exchange-rates`), refresh mỗi 24h.
