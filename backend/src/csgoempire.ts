@@ -91,10 +91,19 @@ const nameCache = new Map<string, { at: number; items: string[] }>();
 const NAME_CACHE_TTL_MS = 5 * 60 * 1000;
 const NAME_CACHE_MAX = 100;
 
+/** Bỏ hậu tố exterior: "AK-47 | Redline (Field-Tested)" -> "AK-47 | Redline". */
+const EXTERIOR_SUFFIX_RE =
+  /\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)\s*$/i;
+
+function baseMarketName(name: string): string {
+  return name.replace(EXTERIOR_SUFFIX_RE, '').trim();
+}
+
 /**
  * Gợi ý tên item cho ô "Tìm tên item" của dashboard.
  * CSGOEmpire trả danh sách listing (nhiều listing cùng tên) -> dedup + ưu tiên
- * tên bắt đầu bằng query rồi mới đến tên ngắn hơn.
+ * tên bắt đầu bằng query rồi mới đến tên ngắn hơn. Tên gợi ý bỏ hậu tố
+ * exterior (FN/MW/FT/WW/BS) để filter khớp mọi exterior.
  */
 export async function searchItemNames(env: Env, q: string, limit = 8): Promise<string[]> {
   const query = q.trim();
@@ -112,7 +121,9 @@ export async function searchItemNames(env: Env, q: string, limit = 8): Promise<s
 
   const names = new Set<string>();
   for (const it of data.data) {
-    if (it.market_name && it.market_name.toLowerCase().includes(key)) names.add(it.market_name);
+    if (it.market_name && it.market_name.toLowerCase().includes(key)) {
+      names.add(baseMarketName(it.market_name));
+    }
   }
   const sorted = [...names].sort((a, b) => {
     const aStarts = a.toLowerCase().startsWith(key) ? 0 : 1;

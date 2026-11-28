@@ -837,9 +837,40 @@ label {
 
 /* ---------- Filter builder ---------- */
 .fb-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fb-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 14px;
+}
+
+.fb-row-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fb-row-5 {
+  grid-template-columns: minmax(0, 1.8fr) repeat(4, minmax(0, 1fr));
+  align-items: end;
+}
+
+.fb-row-5 .fb-chips {
+  min-height: 38px;
+  align-items: center;
+}
+
+.fb-block {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 720px) {
+  .fb-row-3,
+  .fb-row-5 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .fb-section {

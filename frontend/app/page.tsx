@@ -460,7 +460,6 @@ interface Draft {
   floatMax: string;
   search: string;
   hasStickers: 'any' | 'yes' | 'no';
-  auction: 'all_items' | 'auctions_only' | 'non_auctions_only';
 }
 
 function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onError: (s: string) => void }) {
@@ -476,7 +475,6 @@ function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onErr
     floatMax: '',
     search: '',
     hasStickers: 'any',
-    auction: 'all_items',
   });
   const [saving, setSaving] = useState(false);
 
@@ -553,7 +551,6 @@ function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onErr
       floatMax: d.floatMax === '' ? null : num(d.floatMax),
       search: d.search.trim() || null,
       hasStickers: d.hasStickers,
-      auction: d.auction,
     };
     setSaving(true);
     try {
@@ -569,67 +566,31 @@ function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onErr
   return (
     <div>
       <div className="fb-grid">
+        {/* Hàng 1 — tên thông báo */}
         <div className="field">
-          <label>Tên filter</label>
+          <label>Tên thông báo</label>
           <input value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="vd: Dao rẻ 20%" />
         </div>
-        <div className="field">
-          <label>Giảm giá tối thiểu (%)</label>
-          <div className="discount-row">
-            {DISCOUNTS.map((x) => (
+
+        {/* Hàng 2 — danh mục */}
+        <div className="fb-block">
+          <h3 className="fb-section-title">Danh mục</h3>
+          <div className="fb-chips">
+            {CATEGORIES.map((c) => (
               <span
-                key={x}
-                className={`chip ${d.discount === String(x) ? 'on' : ''}`}
-                onClick={() => set('discount', String(x))}
+                key={c}
+                className={`chip ${d.categories.includes(c) ? 'on' : ''}`}
+                onClick={() => set('categories', toggle(d.categories, c))}
               >
-                {x}%
+                {c}
               </span>
             ))}
-            <input value={d.discount} onChange={(e) => set('discount', e.target.value)} />
           </div>
         </div>
+
+        {/* Hàng 3 — tên item (không bắt buộc) */}
         <div className="field">
-          <label>Giá min</label>
-          <input value={d.priceMin} onChange={(e) => set('priceMin', e.target.value)} placeholder="0" />
-        </div>
-        <div className="field">
-          <label>Giá max</label>
-          <input value={d.priceMax} onChange={(e) => set('priceMax', e.target.value)} placeholder="∞" />
-        </div>
-        <div className="field">
-          <label>StatTrak</label>
-          <select value={d.stattrak} onChange={(e) => set('stattrak', e.target.value)}>
-            <option value="any">Bất kỳ</option>
-            <option value="yes">Có</option>
-            <option value="no">Không</option>
-          </select>
-        </div>
-        <div className="field">
-          <label>Sticker</label>
-          <select value={d.hasStickers} onChange={(e) => set('hasStickers', e.target.value)}>
-            <option value="any">Bất kỳ</option>
-            <option value="yes">Có</option>
-            <option value="no">Không</option>
-          </select>
-        </div>
-        <div className="field">
-          <label>Đấu giá</label>
-          <select value={d.auction} onChange={(e) => set('auction', e.target.value)}>
-            <option value="all_items">Tất cả</option>
-            <option value="auctions_only">Chỉ đấu giá</option>
-            <option value="non_auctions_only">Không đấu giá</option>
-          </select>
-        </div>
-        <div className="field">
-          <label>Float min</label>
-          <input value={d.floatMin} onChange={(e) => set('floatMin', e.target.value)} placeholder="0.00" />
-        </div>
-        <div className="field">
-          <label>Float max</label>
-          <input value={d.floatMax} onChange={(e) => set('floatMax', e.target.value)} placeholder="0.25" />
-        </div>
-        <div className="field">
-          <label>Tìm tên item</label>
+          <label>Tên item (không bắt buộc)</label>
           <div className="suggest" ref={searchWrapRef}>
             <input
               value={d.search}
@@ -683,35 +644,74 @@ function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onErr
             )}
           </div>
         </div>
-      </div>
 
-      <div className="fb-section">
-        <h3 className="fb-section-title">Danh mục</h3>
-        <div className="fb-chips">
-          {CATEGORIES.map((c) => (
-            <span
-              key={c}
-              className={`chip ${d.categories.includes(c) ? 'on' : ''}`}
-              onClick={() => set('categories', toggle(d.categories, c))}
-            >
-              {c}
-            </span>
-          ))}
+        {/* Hàng 4 — giảm giá, giá min, giá max */}
+        <div className="fb-row fb-row-3">
+          <div className="field">
+            <label>Giảm giá tối thiểu (%)</label>
+            <div className="discount-row">
+              {DISCOUNTS.map((x) => (
+                <span
+                  key={x}
+                  className={`chip ${d.discount === String(x) ? 'on' : ''}`}
+                  onClick={() => set('discount', String(x))}
+                >
+                  {x}%
+                </span>
+              ))}
+              <input value={d.discount} onChange={(e) => set('discount', e.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label>Giá min</label>
+            <input value={d.priceMin} onChange={(e) => set('priceMin', e.target.value)} placeholder="0" />
+          </div>
+          <div className="field">
+            <label>Giá max</label>
+            <input value={d.priceMax} onChange={(e) => set('priceMax', e.target.value)} placeholder="∞" />
+          </div>
         </div>
-      </div>
 
-      <div className="fb-section">
-        <h3 className="fb-section-title">Exterior</h3>
-        <div className="fb-chips">
-          {EXTERIORS.map((c) => (
-            <span
-              key={c}
-              className={`chip ${d.exteriors.includes(c) ? 'on' : ''}`}
-              onClick={() => set('exteriors', toggle(d.exteriors, c))}
-            >
-              {c}
-            </span>
-          ))}
+        {/* Hàng 5 — exterior, float min/max, StatTrak, Sticker */}
+        <div className="fb-row fb-row-5">
+          <div className="field">
+            <label>Exterior</label>
+            <div className="fb-chips">
+              {EXTERIORS.map((c) => (
+                <span
+                  key={c}
+                  className={`chip ${d.exteriors.includes(c) ? 'on' : ''}`}
+                  onClick={() => set('exteriors', toggle(d.exteriors, c))}
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <label>Float min</label>
+            <input value={d.floatMin} onChange={(e) => set('floatMin', e.target.value)} placeholder="0.00" />
+          </div>
+          <div className="field">
+            <label>Float max</label>
+            <input value={d.floatMax} onChange={(e) => set('floatMax', e.target.value)} placeholder="0.25" />
+          </div>
+          <div className="field">
+            <label>StatTrak</label>
+            <select value={d.stattrak} onChange={(e) => set('stattrak', e.target.value)}>
+              <option value="any">Bất kỳ</option>
+              <option value="yes">Có</option>
+              <option value="no">Không</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Sticker</label>
+            <select value={d.hasStickers} onChange={(e) => set('hasStickers', e.target.value)}>
+              <option value="any">Bất kỳ</option>
+              <option value="yes">Có</option>
+              <option value="no">Không</option>
+            </select>
+          </div>
         </div>
       </div>
 
