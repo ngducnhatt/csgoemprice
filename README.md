@@ -4,15 +4,23 @@ Theo dõi giá trên CSGOEmpire (`/withdraw/steam/market`) và gửi cảnh báo
 
 Stack: Cloudflare Workers + D1 + Telegram Bot. Kiến trúc chi tiết xem [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
+## Cấu trúc repo
+
+```
+backend/    Cloudflare Worker (API + cron + render card + Telegram)  → deploy Cloudflare
+frontend/   Next.js dashboard (login QR + quản lý filter + deals)   → deploy Vercel
+```
+
 ## Yêu cầu
 
 - Node.js 18+ và tài khoản Cloudflare.
 - **Telegram bot token** (tạo ở @BotFather).
 - (Tuỳ chọn, khuyến nghị) **CSGOEmpire API key** — tạo tại https://csgoempire.com/trading/apikey (cần bật 2FA). Có key thì `per_page` tăng từ 200 → 2500, bớt request và ổn định hơn.
 
-## Cài đặt
+## Cài đặt backend (Cloudflare Worker)
 
 ```bash
+cd backend
 npm install
 ```
 
@@ -52,7 +60,7 @@ npm install
 
 ## Dashboard web (Vercel)
 
-Dashboard nằm trong thư mục `dashboard/` (Next.js), đăng nhập bằng **mã QR Telegram** (cùng `telegram_user_id` với bot):
+Dashboard nằm trong thư mục `frontend/` (Next.js), đăng nhập bằng **mã QR Telegram** (cùng `telegram_user_id` với bot):
 
 1. Mở dashboard → worker tạo mã QR (link `https://t.me/<bot>?start=login_<token>`, hết hạn sau 3 phút).
 2. Quét mã bằng camera điện thoại → Telegram mở bot → nhấn **Start**.
@@ -61,7 +69,7 @@ Dashboard nằm trong thư mục `dashboard/` (Next.js), đăng nhập bằng **
 Không cần nhập số điện thoại, không cần `/setdomain` trong BotFather.
 
 ```bash
-cd dashboard
+cd frontend
 cp .env.example .env.local
 # Điền NEXT_PUBLIC_WORKER_URL (URL worker đã deploy) và NEXT_PUBLIC_TELEGRAM_BOT_USERNAME
 npm install
@@ -69,7 +77,7 @@ npm run dev      # chạy local, hoặc:
 npm run build && npm start
 ```
 
-Deploy lên Vercel: import repo → root directory = `dashboard`, rồi set 2 env `NEXT_PUBLIC_WORKER_URL` và `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`.
+Deploy lên Vercel: import repo → root directory = `frontend`, rồi set 2 env `NEXT_PUBLIC_WORKER_URL` và `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`.
 
 ### API REST của Worker (cho dashboard)
 

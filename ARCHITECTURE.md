@@ -13,6 +13,15 @@ Theo dõi danh sách skin trên `https://csgoempire.com/withdraw/steam/market`. 
 
 Stack: **Cloudflare Workers + D1 + Telegram Bot + Vercel (Next.js)** (+ Chrome Extension tuỳ chọn).
 
+## 1.1 Cấu trúc repo
+
+```
+backend/    Cloudflare Worker: src/ (fetch, cron, card, Telegram, REST API), schema.sql, wrangler.toml
+frontend/   Next.js dashboard trên Vercel: app/, components/, lib/
+```
+
+Worker deploy từ `backend/` (`cd backend && npx wrangler deploy`); Vercel dùng **Root Directory = `frontend`**.
+
 ---
 
 ## 2. Nguồn dữ liệu — ĐÃ XÁC MINH
@@ -61,6 +70,10 @@ GET https://csgoempire.com/api/v2/metadata/exchange-rates
 > `sort`/`order`: giá trị đúng chưa xác định (tên tôi thử bị 422) — **không cần**, ta tự sort client-side.
 
 ### Mô hình item (trường thật, đã xác minh)
+> **Đơn vị giá:** API CSGOEmpire trả giá theo **1/100 coin** (vd `market_value: 24` = `0.24 coin`).
+> Worker chuẩn hoá ngay tại biên fetch (`toCoins()` trong `src/csgoempire.ts`), nên mọi nơi phía sau
+> (matcher, render card, Telegram, dashboard) đều dùng đơn vị coin thật.
+
 ```jsonc
 {
   "id": 369927949,                 // id listing — dùng làm item_key để dedup
@@ -275,7 +288,7 @@ database_name = "csep-price"
 database_id = "<điền sau khi tạo>"
 
 [triggers]
-crons = ["*/4 * * * *"]   # poll mỗi ~4 phút
+crons = ["*/3 * * * *"]   # poll mỗi ~3 phút
 
 [vars]
 CSE_API_BASE = "https://csgoempire.com/api/v2"

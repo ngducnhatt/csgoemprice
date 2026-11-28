@@ -1,1 +1,0 @@
-self.__REACT_LOADABLE_MANIFEST='{"components/TelegramQrLogin.tsx -> qrcode":{"id":5819,"files":["static/chunks/819.c45d80067fda2482.js"]}}';

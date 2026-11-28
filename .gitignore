@@ -1,1 +1,11 @@
 node_modules
+.next
+.vercel
+.wrangler
+.DS_Store
+*.tsbuildinfo
+
+# Chứa token/secret thật — không commit lên GitHub
+backend/wrangler.toml
+.dev.vars
+.env*.local

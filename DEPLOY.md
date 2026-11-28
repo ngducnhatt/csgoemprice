@@ -20,11 +20,12 @@ Cần có sẵn:
 
 ## 1. Deploy Cloudflare Worker + D1
 
-Mở terminal trong thư mục gốc `csep-price/`.
+Mở terminal trong thư mục `backend/` (chứa worker).
 
 ### 1.1 Cài dependency & đăng nhập
 
 ```bash
+cd backend
 npm install
 npx wrangler login          # mở trình duyệt, đăng nhập Cloudflare
 ```
@@ -111,7 +112,7 @@ Mở Telegram, nhắn `/start` cho bot. Sau đó mở dashboard web, quét mã Q
 
 ## 2. Deploy Vercel Dashboard
 
-Dashboard nằm trong `dashboard/`.
+Dashboard nằm trong `frontend/`.
 
 ### 2.1 Không cần `/setdomain`
 
@@ -127,7 +128,7 @@ TELEGRAM_BOT_USERNAME = "mydeals_bot"   # không có @
 ### 2.2 Cấu hình env
 
 ```bash
-cd dashboard
+cd frontend
 cp .env.example .env.local
 ```
 
@@ -141,7 +142,7 @@ NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=mydeals_bot        # username bot, không có 
 
 **Cách A — dùng Vercel CLI:**
 ```bash
-cd dashboard
+cd frontend
 npm install
 npx vercel          # lần đầu đăng nhập, làm theo prompt
 npx vercel --prod
@@ -151,7 +152,7 @@ npx vercel --prod
 1. Đẩy repo lên GitHub.
 2. Vercel → **Add New Project** → import repo.
 3. Cấu hình:
-   - **Root Directory**: `dashboard`
+   - **Root Directory**: `frontend`
    - **Build Command**: `npm run build` (mặc định)
    - **Output Directory**: `.next` (mặc định)
 4. Environment Variables (Project Settings → Environment Variables):
