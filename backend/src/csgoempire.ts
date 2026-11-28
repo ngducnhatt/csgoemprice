@@ -115,15 +115,39 @@ export async function searchItemNames(env: Env, q: string, limit = 8): Promise<s
 
   const data = await get<ItemsResponse>('/trading/items', env, {
     page: 1,
-    per_page: 100,
+    // Search của CSGOEmpire là fuzzy, nhiều kết quả không liên quan lẫn lộn và có
+    // thể đẩy kết quả đúng xuống trang sau -> lấy nhiều listing rồi tự lọc chặt.
+    per_page: env.CSE_API_KEY ? 1000 : 200,
     search: query,
   });
 
+  // Lọc: MỌI từ khoá phải xuất hiện trong tên (vd "awp asiimov" khớp
+  // "AWP | Asiimov" dù tên có " | " xen giữa). Lọc này cũng loại bỏ kết quả
+  // fuzzy nhiễu của CSGOEmpire.
+  const tokens = key.split(/\s+/).filter(Boolean);
+  const matchesAll = (name: string): boolean => {
+    const n = name.toLowerCase();
+    return tokens.every((t) => n.includes(t));
+  };
+
   const names = new Set<string>();
-  for (const it of data.data) {
-    if (it.market_name && it.market_name.toLowerCase().includes(key)) {
-      names.add(baseMarketName(it.market_name));
+  const collect = (page: ItemsResponse): void => {
+    for (const it of page.data) {
+      if (it.market_name && matchesAll(it.market_name)) names.add(baseMarketName(it.market_name));
     }
+  };
+  collect(data);
+
+  // Chưa đủ gợi ý -> quét thêm trang sau (nhiều query gây nhiễu lớn, kết quả
+  // đúng nằm tận trang 2-3, vd "sport gloves"). Dừng sớm khi đủ hoặc hết trang.
+  const maxPages = env.CSE_API_KEY ? 3 : 5;
+  for (let page = 2; page <= maxPages && names.size < limit && page <= data.last_page; page++) {
+    const next = await get<ItemsResponse>('/trading/items', env, {
+      page,
+      per_page: env.CSE_API_KEY ? 1000 : 200,
+      search: query,
+    });
+    collect(next);
   }
   const sorted = [...names].sort((a, b) => {
     const aStarts = a.toLowerCase().startsWith(key) ? 0 : 1;

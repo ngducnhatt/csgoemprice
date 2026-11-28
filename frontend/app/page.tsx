@@ -55,6 +55,7 @@ export default function Home() {
   const [deals, setDeals] = useState<Deal[]>([]);
   const [error, setError] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [editingFilter, setEditingFilter] = useState<Filter | null>(null);
 
   const load = useCallback(async () => {
     if (!getToken()) return;
@@ -125,6 +126,16 @@ export default function Home() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lỗi');
     }
+  };
+
+  const openCreate = () => {
+    setEditingFilter(null);
+    setSheetOpen(true);
+  };
+
+  const openEdit = (f: Filter) => {
+    setEditingFilter(f);
+    setSheetOpen(true);
   };
 
   if (!WORKER_URL) {
@@ -217,7 +228,7 @@ export default function Home() {
         <section className="section rise" style={riseVars(1)}>
           <div className="section-head">
             <h2 className="section-title">Bộ lọc theo dõi</h2>
-            <button className="btn btn-accent" onClick={() => setSheetOpen(true)}>
+            <button className="btn btn-accent" onClick={openCreate}>
               + Tạo filter
             </button>
           </div>
@@ -240,6 +251,7 @@ export default function Home() {
                   style={riseVars(i)}
                   onToggle={() => void toggleFilter(f)}
                   onRemove={() => void removeFilter(f)}
+                  onEdit={() => openEdit(f)}
                 />
               ))}
             </div>
@@ -278,10 +290,19 @@ export default function Home() {
         </section>
       </main>
 
-      <Sheet open={sheetOpen} onClose={() => setSheetOpen(false)} title="Tạo filter mới">
+      <Sheet
+        open={sheetOpen}
+        onClose={() => {
+          setSheetOpen(false);
+          setEditingFilter(null);
+        }}
+        title={editingFilter ? 'Sửa filter' : 'Tạo filter mới'}
+      >
         <FilterBuilder
+          initial={editingFilter ?? undefined}
           onDone={async () => {
             setSheetOpen(false);
+            setEditingFilter(null);
             await load();
           }}
           onError={setError}
@@ -363,11 +384,13 @@ function FilterCard({
   style,
   onToggle,
   onRemove,
+  onEdit,
 }: {
   f: Filter;
   style: CSSProperties;
   onToggle: () => void;
   onRemove: () => void;
+  onEdit: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -385,7 +408,20 @@ function FilterCard({
   };
 
   return (
-    <div className={`card filter-card rise ${f.is_active ? '' : 'is-off'}`} style={style}>
+    <div
+      className={`card filter-card rise ${f.is_active ? '' : 'is-off'}`}
+      style={style}
+      onClick={onEdit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onEdit();
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Sửa filter ${f.name}`}
+    >
       <div className="filter-info">
         <div className="filter-name">{f.name}</div>
         <div className="filter-meta">
@@ -393,7 +429,7 @@ function FilterCard({
           {!f.is_active && ' · đang tắt'}
         </div>
       </div>
-      <div className="filter-actions">
+      <div className="filter-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <Switch checked={!!f.is_active} onChange={onToggle} />
         <button
           className={`btn btn-danger btn-sm ${confirming ? 'confirming' : ''}`}
@@ -418,7 +454,14 @@ function DealCard({
 }) {
   const iconUrl = parseIconUrl(d);
   return (
-    <div className="card deal-card rise" style={style}>
+    <a
+      className="card deal-card rise"
+      style={style}
+      href={`https://csgoempire.com/item/${d.item_id}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`Mở ${d.market_name} trên CSGOEmpire`}
+    >
       <div className="deal-thumb">
         {iconUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -436,7 +479,7 @@ function DealCard({
         <div className="deal-price-sub">Rec {fmtMoney(d.suggested_price, currency)}</div>
       </div>
       <div className="deal-badge">−{(-d.above_recommended_price).toFixed(1)}%</div>
-    </div>
+    </a>
   );
 }
 
@@ -462,19 +505,29 @@ interface Draft {
   hasStickers: 'any' | 'yes' | 'no';
 }
 
-function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onError: (s: string) => void }) {
+function FilterBuilder({
+  initial,
+  onDone,
+  onError,
+}: {
+  initial?: Filter;
+  onDone: () => Promise<void>;
+  onError: (s: string) => void;
+}) {
+  const c = initial?.conditions;
+  const numToStr = (n: number | null | undefined): string => (n == null || !Number.isFinite(n) ? '' : String(n));
   const [d, setD] = useState<Draft>({
-    name: '',
-    discount: '0',
-    priceMin: '',
-    priceMax: '',
-    categories: [],
-    exteriors: [],
-    stattrak: 'any',
-    floatMin: '',
-    floatMax: '',
-    search: '',
-    hasStickers: 'any',
+    name: initial?.name ?? '',
+    discount: c?.discountPctMin != null ? String(c.discountPctMin) : '0',
+    priceMin: numToStr(c?.priceMin),
+    priceMax: numToStr(c?.priceMax),
+    categories: c?.categories ?? [],
+    exteriors: c?.exteriors ?? [],
+    stattrak: c?.stattrak ?? 'any',
+    floatMin: numToStr(c?.floatMin),
+    floatMax: numToStr(c?.floatMax),
+    search: c?.search ?? '',
+    hasStickers: c?.hasStickers ?? 'any',
   });
   const [saving, setSaving] = useState(false);
 
@@ -554,7 +607,9 @@ function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onErr
     };
     setSaving(true);
     try {
-      await api.createFilter({ name: d.name.trim() || `Giảm ≥ ${conditions.discountPctMin}%`, conditions });
+      const payload = { name: d.name.trim() || `Giảm ≥ ${conditions.discountPctMin}%`, conditions };
+      if (initial) await api.updateFilter(initial.id, payload);
+      else await api.createFilter(payload);
       await onDone();
     } catch (e) {
       onError(e instanceof Error ? e.message : 'Lỗi tạo filter');
@@ -717,7 +772,7 @@ function FilterBuilder({ onDone, onError }: { onDone: () => Promise<void>; onErr
 
       <div className="fb-footer">
         <button className="btn btn-accent btn-block" onClick={() => void save()} disabled={saving}>
-          {saving ? 'Đang lưu…' : 'Lưu filter'}
+          {saving ? 'Đang lưu…' : initial ? 'Lưu thay đổi' : 'Lưu filter'}
         </button>
         <button className="btn btn-ghost" onClick={() => void onDone()}>
           Huỷ
