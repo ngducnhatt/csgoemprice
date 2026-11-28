@@ -43,6 +43,7 @@
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
   --topbar-h: 60px;
 
@@ -123,23 +124,23 @@ a:hover {
 }
 
 .brand-mark {
-  position: relative;
+  display: grid;
   flex: none;
+  place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 8px;
-  background: linear-gradient(150deg, var(--accent-hover), var(--accent-press));
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.35) inset,
-    0 2px 10px rgba(240, 179, 60, 0.35);
 }
 
-.brand-mark::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  background: linear-gradient(210deg, transparent 46%, rgba(36, 26, 5, 0.9) 52%);
-  border-radius: inherit;
+.brand-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 8px rgba(240, 179, 60, 0.3));
+}
+
+.brand-mark.big {
+  width: 48px;
+  height: 48px;
 }
 
 .brand-name {
@@ -199,17 +200,125 @@ a:hover {
 }
 
 .section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 21px;
+  font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
+}
+
+.section-count {
+  flex: none;
+  min-width: 22px;
+  padding: 2px 8px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .stack {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* ---------- Hero / thống kê ---------- */
+.hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 36px;
+  padding: 22px 24px 24px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)),
+    var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+}
+
+.hero::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: radial-gradient(480px 220px at 88% -30%, rgba(240, 179, 60, 0.13), transparent 70%);
+  pointer-events: none;
+}
+
+.hero-eyebrow {
+  position: relative;
+  margin: 0 0 18px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.hero-stats {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  min-width: 0;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.stat-label {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stat-value {
+  margin-top: 5px;
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stat-value-gold {
+  color: var(--accent);
+}
+
+.stat-value-text {
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 640px) {
+  .hero {
+    padding: 18px 16px;
+  }
+
+  .hero-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat:last-child {
+    grid-column: 1 / -1;
+  }
 }
 
 /* ---------- Card ---------- */
@@ -219,6 +328,30 @@ a:hover {
     var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
+}
+
+.filter-card,
+.deal-card {
+  transition:
+    transform 180ms var(--ease-out),
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+@media (hover: hover) {
+  .filter-card:hover,
+  .deal-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--hairline-strong);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  }
+
+  .deal-card:hover {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+      var(--surface);
+  }
 }
 
 /* Entrance: hiện lên nhẹ bằng spring, stagger qua --i */
@@ -275,7 +408,7 @@ a:hover {
   background: linear-gradient(180deg, var(--accent-hover), var(--accent));
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.3) inset,
-    0 3px 14px rgba(240, 179, 60, 0.28);
+    0 2px 10px rgba(240, 179, 60, 0.22);
 }
 
 .btn-accent:hover {
@@ -380,7 +513,7 @@ label {
   display: flex;
   flex: none;
   padding: 3px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-pill);
   -webkit-tap-highlight-color: transparent;
@@ -395,7 +528,7 @@ label {
   border-radius: var(--radius-pill);
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.28) inset,
-    0 2px 8px rgba(240, 179, 60, 0.3);
+    0 1px 5px rgba(240, 179, 60, 0.3);
   will-change: transform;
 }
 
@@ -514,6 +647,33 @@ label {
   outline-offset: 2px;
 }
 
+.filter-chev {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity 160ms ease,
+    transform 180ms var(--ease-out),
+    color 160ms ease;
+}
+
+.filter-card:focus-visible .filter-chev {
+  opacity: 1;
+  transform: none;
+  color: var(--text-2);
+}
+
+@media (hover: hover) {
+  .filter-card:hover .filter-chev {
+    opacity: 1;
+    transform: none;
+    color: var(--text-2);
+  }
+}
+
 .filter-info {
   flex: 1;
   min-width: 0;
@@ -532,7 +692,7 @@ label {
   margin-top: 2px;
   overflow: hidden;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 13px;
   letter-spacing: 0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -603,7 +763,7 @@ label {
 
 .deal-title {
   overflow: hidden;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.008em;
   text-overflow: ellipsis;
@@ -638,15 +798,42 @@ label {
 
 .deal-badge {
   flex: none;
-  min-width: 62px;
-  padding: 5px 10px;
+  min-width: 66px;
+  padding: 6px 11px;
   color: var(--green);
   background: var(--green-soft);
+  border: 1px solid rgba(48, 209, 88, 0.32);
   border-radius: var(--radius-pill);
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.deal-card.is-new .deal-badge {
+  animation: badge-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes badge-breathe {
+  50% {
+    box-shadow: 0 0 0 6px rgba(48, 209, 88, 0.1);
+  }
+}
+
+.deal-ext {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+@media (hover: hover) {
+  .deal-card:hover .deal-ext {
+    opacity: 0.85;
+  }
 }
 
 /* ---------- Banner ---------- */
@@ -681,6 +868,14 @@ label {
   margin-top: 1px;
 }
 
+.banner-warn .banner-icon {
+  color: var(--amber);
+}
+
+.banner-error .banner-icon {
+  color: var(--red);
+}
+
 .banner-body {
   flex: 1;
   min-width: 0;
@@ -705,9 +900,19 @@ label {
 }
 
 .empty-icon {
-  width: 34px;
-  height: 34px;
-  opacity: 0.75;
+  width: 26px;
+  height: 26px;
+}
+
+.empty-tile {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(240, 179, 60, 0.22);
+  border-radius: 18px;
 }
 
 .empty-text {
@@ -753,8 +958,8 @@ label {
 
 .screen-title {
   margin: 0;
-  font-size: 24px;
-  font-weight: 650;
+  font-size: 26px;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -1096,6 +1301,10 @@ label {
     grid-area: badge;
     align-self: start;
     min-width: 0;
+  }
+
+  .deal-ext {
+    display: none;
   }
 }
 

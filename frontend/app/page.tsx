@@ -138,6 +138,11 @@ export default function Home() {
     setSheetOpen(true);
   };
 
+  const activeFilters = filters.filter((f) => f.is_active).length;
+  const deals24h = deals.filter((d) => msAgo(d.created_at) < 86_400_000).length;
+  const lastDealLabel = deals.length > 0 ? timeAgo(deals[0].created_at) : '—';
+  const todayLabel = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' });
+
   if (!WORKER_URL) {
     return (
       <div className="screen-center">
@@ -170,7 +175,7 @@ export default function Home() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true" />
+            <BrandMark />
             <span className="brand-name">CSGOEmpire Deals</span>
           </div>
           <SegmentedControl
@@ -225,9 +230,29 @@ export default function Home() {
           </div>
         )}
 
+        <section className="hero rise" style={riseVars(0)} aria-label="Thống kê hoạt động">
+          <p className="hero-eyebrow">Hôm nay · {todayLabel}</p>
+          <div className="hero-stats">
+            <div className="stat">
+              <div className="stat-label">Filter đang bật</div>
+              <div className="stat-value stat-value-gold">{activeFilters}</div>
+            </div>
+            <div className="stat">
+              <div className="stat-label">Deal 24 giờ qua</div>
+              <div className="stat-value">{deals24h}</div>
+            </div>
+            <div className="stat">
+              <div className="stat-label">Deal gần nhất</div>
+              <div className="stat-value stat-value-text">{lastDealLabel}</div>
+            </div>
+          </div>
+        </section>
+
         <section className="section rise" style={riseVars(1)}>
           <div className="section-head">
-            <h2 className="section-title">Bộ lọc theo dõi</h2>
+            <h2 className="section-title">
+              Bộ lọc theo dõi<span className="section-count">{filters.length}</span>
+            </h2>
             <button className="btn btn-accent" onClick={openCreate}>
               + Tạo filter
             </button>
@@ -236,7 +261,9 @@ export default function Home() {
           {filters.length === 0 ? (
             <div className="card">
               <div className="empty">
-                <TuneIcon className="empty-icon" />
+                <div className="empty-tile">
+                  <TuneIcon className="empty-icon" />
+                </div>
                 <p className="empty-text">
                   Chưa có bộ lọc nào. Tạo filter đầu tiên để bot báo cho bạn mỗi khi có item giá tốt.
                 </p>
@@ -260,7 +287,9 @@ export default function Home() {
 
         <section className="section rise" style={riseVars(2)}>
           <div className="section-head">
-            <h2 className="section-title">Deals gần đây</h2>
+            <h2 className="section-title">
+              Deals gần đây<span className="section-count">{deals.length}</span>
+            </h2>
             <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
               Làm mới
             </button>
@@ -269,7 +298,9 @@ export default function Home() {
           {deals.length === 0 ? (
             <div className="card">
               <div className="empty">
-                <SparkIcon className="empty-icon" />
+                <div className="empty-tile">
+                  <SparkIcon className="empty-icon" />
+                </div>
                 <p className="empty-text">
                   Chưa có deal nào được báo. Khi bot tìm thấy item khớp filter, chúng sẽ xuất hiện ở đây.
                 </p>
@@ -347,6 +378,11 @@ function timeAgo(createdAt: string): string {
   return `${Math.floor(h / 24)} ngày trước`;
 }
 
+function msAgo(createdAt: string): number {
+  const t = Date.parse(createdAt.replace(' ', 'T') + 'Z');
+  return Number.isFinite(t) ? Math.max(0, Date.now() - t) : Number.POSITIVE_INFINITY;
+}
+
 function initials(name: string): string {
   const clean = name.replace(/★|™/g, '').trim();
   const parts = clean.split(/\s+/);
@@ -357,11 +393,21 @@ function initials(name: string): string {
 
 function BrandMark({ big }: { big?: boolean }) {
   return (
-    <span
-      className="brand-mark"
-      aria-hidden="true"
-      style={big ? { width: 48, height: 48, borderRadius: 14 } : undefined}
-    />
+    <span className={`brand-mark${big ? ' big' : ''}`} aria-hidden="true">
+      <svg viewBox="0 0 48 48" fill="none">
+        <circle cx="24" cy="24" r="19" fill="var(--accent)" />
+        <circle cx="24" cy="24" r="19" stroke="rgba(255, 255, 255, 0.28)" strokeWidth="1.4" />
+        <circle cx="24" cy="24" r="15.5" stroke="rgba(36, 26, 5, 0.45)" strokeWidth="1.3" />
+        <path
+          d="M24 8.5v6M24 33.5v6M8.5 24h6M33.5 24h6"
+          stroke="var(--accent-ink)"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        <circle cx="24" cy="24" r="6.5" stroke="var(--accent-ink)" strokeWidth="2.6" />
+        <circle cx="24" cy="24" r="2.8" fill="var(--accent-ink)" />
+      </svg>
+    </span>
   );
 }
 
@@ -429,6 +475,7 @@ function FilterCard({
           {!f.is_active && ' · đang tắt'}
         </div>
       </div>
+      <ChevronIcon className="filter-chev" />
       <div className="filter-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <Switch checked={!!f.is_active} onChange={onToggle} />
         <button
@@ -453,9 +500,10 @@ function DealCard({
   style: CSSProperties;
 }) {
   const iconUrl = parseIconUrl(d);
+  const isNew = msAgo(d.created_at) < 120_000;
   return (
     <a
-      className="card deal-card rise"
+      className={`card deal-card rise${isNew ? ' is-new' : ''}`}
       style={style}
       href={`https://csgoempire.com/item/${d.item_id}`}
       target="_blank"
@@ -479,6 +527,7 @@ function DealCard({
         <div className="deal-price-sub">Rec {fmtMoney(d.suggested_price, currency)}</div>
       </div>
       <div className="deal-badge">−{(-d.above_recommended_price).toFixed(1)}%</div>
+      <ExternalIcon className="deal-ext" />
     </a>
   );
 }
@@ -813,6 +862,29 @@ function SparkIcon({ className }: { className?: string }) {
       <path
         d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3zM18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"
         fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function ChevronIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M9 5l7 7-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ExternalIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M14 5h5v5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M19 5l-9 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path
+        d="M18 13v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
       />
     </svg>
   );
