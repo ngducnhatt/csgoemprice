@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'CSGOEmpire Deals',
+  title: 'csgoprice',
   description: 'Dashboard quản lý filter theo dõi giá CSGOEmpire',
 };
 

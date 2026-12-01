@@ -142,7 +142,7 @@ export default function Home() {
     return (
       <div className="screen-center">
         <BrandMark big />
-        <h1 className="screen-title">CSGOEmpire Deals</h1>
+        <h1 className="screen-title">csgoprice</h1>
         <p>
           Thiếu biến môi trường <code>NEXT_PUBLIC_WORKER_URL</code>. Tạo file <code>.env.local</code> rồi
           khởi động lại.
@@ -171,7 +171,7 @@ export default function Home() {
         <div className="topbar-inner">
           <div className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            <span className="brand-name">CSGOEmpire Deals</span>
+            <span className="brand-name">csgoprice</span>
           </div>
           <SegmentedControl
             options={CURRENCIES}

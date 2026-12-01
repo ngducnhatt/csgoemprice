@@ -1,13 +1,13 @@
 {
-  "name": "csep-price",
+  "name": "csgoprice",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "db:init": "wrangler d1 execute csep-price --file=schema.sql --local",
-    "db:init:remote": "wrangler d1 execute csep-price --file=schema.sql --remote"
+    "db:init": "wrangler d1 execute csgoprice --file=schema.sql --local",
+    "db:init:remote": "wrangler d1 execute csgoprice --file=schema.sql --remote"
   },
   "dependencies": {
     "@resvg/resvg-wasm": "^2.6.2",

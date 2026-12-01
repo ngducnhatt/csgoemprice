@@ -58,7 +58,7 @@ export interface QrLoginStatus {
 
 let token: string | null = null;
 if (typeof window !== 'undefined') {
-  token = localStorage.getItem('csep_token');
+  token = localStorage.getItem('csgoprice_token');
 }
 
 export function getToken(): string | null {
@@ -68,8 +68,8 @@ export function getToken(): string | null {
 export function setToken(t: string | null): void {
   token = t;
   if (typeof window !== 'undefined') {
-    if (t) localStorage.setItem('csep_token', t);
-    else localStorage.removeItem('csep_token');
+    if (t) localStorage.setItem('csgoprice_token', t);
+    else localStorage.removeItem('csgoprice_token');
   }
 }
 

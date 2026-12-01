@@ -1,4 +1,4 @@
-# csep-price
+# csgoprice
 
 Theo dõi giá trên CSGOEmpire (`/withdraw/steam/market`) và gửi cảnh báo Telegram khi có item **mới** có giá **thấp hơn Recommended price** (hoặc khớp filter).
 
@@ -26,7 +26,7 @@ npm install
 
 1. **Tạo database D1** rồi điền `database_id` vào `wrangler.toml`:
    ```bash
-   npx wrangler d1 create csep-price
+   npx wrangler d1 create csgoprice
    ```
 
 2. **Điền `CSE_DEVICE_UUID`** trong `wrangler.toml` (sinh bằng `uuidgen` hoặc `npx wrangler secret put` nếu muốn giữ kín).
