@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS users (
   currency         TEXT DEFAULT 'coin',   -- coin | usd | eur | gbp
   is_active        INTEGER DEFAULT 1,
   is_admin         INTEGER DEFAULT 0,
+  delivery_error   TEXT,                  -- lỗi gửi Telegram gần nhất (NULL = OK)
+  delivery_checked_at INTEGER,            -- epoch ms
   created_at       TEXT DEFAULT (datetime('now'))
 );
 
@@ -28,6 +30,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   above_recommended_price REAL,
   currency               TEXT,
   payload                TEXT,
+  message_id             INTEGER,          -- id tin Telegram (để xoá tin khi xoá thông báo)
   created_at             TEXT DEFAULT (datetime('now'))
 );
 

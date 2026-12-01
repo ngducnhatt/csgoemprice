@@ -5,15 +5,20 @@ import { convertCoins } from './currency';
 import { searchItemNames } from './csgoempire';
 import {
   createFilter,
+  deleteAllNotifications,
   deleteFilter,
+  deleteNotification,
   findUserByUsername,
   getMeta,
+  getNotificationRef,
   getUser,
   listFiltersByUser,
+  listNotificationsForDelete,
   listRecentNotifications,
   setUserCurrency,
   updateFilter,
 } from './store';
+import { deleteTelegramMessage } from './telegram';
 
 type Ctx = { Bindings: Env; Variables: { uid: number } };
 
@@ -58,7 +63,12 @@ api.post('/api/auth/login', async (c) => {
   const token = await signSession(user.telegram_user_id, sessionSecret(c.env));
   return c.json({
     token,
-    user: { id: user.telegram_user_id, username: user.username },
+    user: {
+      id: user.telegram_user_id,
+      username: user.username,
+      // Có thể đã chặn bot từ trước -> dashboard hiện cảnh báo ngay sau khi đăng nhập.
+      delivery_error: user.delivery_error ?? null,
+    },
   });
 });
 
@@ -98,8 +108,7 @@ api.delete('/api/filters/:id', async (c) => {
   return c.json({ ok });
 });
 
-api.get('/api/items/search', async (c) => {
-  const q = (c.req.query('q') ?? '').trim();
+api.get('/api/items/search', async (c) => {  const q = (c.req.query('q') ?? '').trim();
   if (q.length < 2) return c.json({ items: [] });
   try {
     return c.json({ items: await searchItemNames(c.env, q, 8) });
@@ -108,6 +117,58 @@ api.get('/api/items/search', async (c) => {
     console.error('searchItemNames failed', e);
     return c.json({ items: [] });
   }
+});
+
+/**
+ * Xoá toàn bộ thông báo của user: xoá tin Telegram (nếu bot còn xoá được — Telegram
+ * giới hạn 48h) rồi xoá lịch sử trên web. Trả số tin đã xoá / không xoá được.
+ */
+api.delete('/api/notifications', async (c) => {
+  const uid = c.get('uid');
+  const [user, rows] = await Promise.all([
+    getUser(c.env, uid),
+    listNotificationsForDelete(c.env, uid),
+  ]);
+
+  let telegramDeleted = 0;
+  const chatId = user?.chat_id;
+  if (chatId) {
+    const ids = rows
+      .map((r) => r.message_id)
+      .filter((m): m is number => typeof m === 'number');
+    const WAVE = 10; // tránh rate-limit của Telegram
+    for (let i = 0; i < ids.length; i += WAVE) {
+      const wave = await Promise.all(
+        ids.slice(i, i + WAVE).map((messageId) => deleteTelegramMessage(c.env, chatId, messageId)),
+      );
+      telegramDeleted += wave.filter(Boolean).length;
+    }
+  }
+
+  const removed = await deleteAllNotifications(c.env, uid);
+  return c.json({
+    ok: true,
+    removed,
+    telegramDeleted,
+    telegramMissing: rows.length - telegramDeleted,
+  });
+});
+
+/** Xoá 1 thông báo: xoá tin Telegram tương ứng (nếu có) rồi xoá bản ghi web. */
+api.delete('/api/notifications/:id', async (c) => {
+  const id = parseInt(c.req.param('id'), 10);
+  if (!Number.isFinite(id)) return c.json({ error: 'invalid id' }, 400);
+  const uid = c.get('uid');
+  const row = await getNotificationRef(c.env, uid, id);
+  if (!row) return c.json({ error: 'not found' }, 404);
+
+  const user = await getUser(c.env, uid);
+  let telegramDeleted = false;
+  if (user?.chat_id && typeof row.message_id === 'number') {
+    telegramDeleted = await deleteTelegramMessage(c.env, user.chat_id, row.message_id);
+  }
+  await deleteNotification(c.env, uid, id);
+  return c.json({ ok: true, telegramDeleted });
 });
 
 api.get('/api/deals', async (c) => {

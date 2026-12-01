@@ -52,6 +52,9 @@ export default function Home() {
   const [filters, setFilters] = useState<Filter[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [clearingDeals, setClearingDeals] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingFilter, setEditingFilter] = useState<Filter | null>(null);
 
@@ -123,6 +126,41 @@ export default function Home() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lỗi');
+    }
+  };
+
+  const removeDeal = async (d: Deal) => {
+    try {
+      const r = await api.deleteDeal(d.id);
+      setDeals((list) => list.filter((x) => x.id !== d.id));
+      if (d.message_id && !r.telegramDeleted) {
+        setNotice('Đã xoá thông báo trên web, nhưng không xoá được tin Telegram (tin cũ hơn 48h hoặc đã bị xoá).');
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không xoá được thông báo');
+    }
+  };
+
+  const clearDeals = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      window.setTimeout(() => setConfirmClear(false), 4000);
+      return;
+    }
+    setConfirmClear(false);
+    setClearingDeals(true);
+    try {
+      const r = await api.deleteAllDeals();
+      setDeals([]);
+      setNotice(
+        r.telegramMissing > 0
+          ? `Đã xoá ${r.removed} thông báo trên web và ${r.telegramDeleted} tin Telegram. ${r.telegramMissing} tin không xoá được vì cũ hơn 48h (giới hạn của Telegram).`
+          : `Đã xoá ${r.removed} thông báo và ${r.telegramDeleted} tin Telegram.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không xoá được thông báo');
+    } finally {
+      setClearingDeals(false);
     }
   };
 
@@ -204,19 +242,36 @@ export default function Home() {
           </div>
         )}
 
-        {user && !user.chat_id && (
-          <div className="banner banner-warn rise" style={riseVars(0)}>
+        {notice && (
+          <div className="banner banner-warn rise" style={riseVars(0)} role="status">
             <AlertIcon className="banner-icon" />
             <div className="banner-body">
-              <strong>Chưa kích hoạt thông báo Telegram.</strong> Bạn chưa nhấn <b>/start</b> cho bot nên
-              chưa nhận được tin nhắn deal. Mở{' '}
-              <a href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">
-                @{BOT_USERNAME}
-              </a>{' '}
-              và nhấn <b>Start</b>.
+              {notice}
               <div className="banner-actions">
+                <button className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {user?.delivery_error && (
+          <div className="banner banner-warn rise" style={riseVars(0)} role="alert">
+            <AlertIcon className="banner-icon" />
+            <div className="banner-body">
+              <strong>Bot không gửi được tin nhắn Telegram.</strong> {user.delivery_error}
+              <div className="banner-actions">
+                <a
+                  className="btn btn-ghost btn-sm"
+                  href={`https://t.me/${BOT_USERNAME}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Mở @{BOT_USERNAME} và nhấn Start
+                </a>
                 <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
-                  Tôi đã nhấn Start — kiểm tra lại
+                  Kiểm tra lại
                 </button>
               </div>
             </div>
@@ -259,9 +314,21 @@ export default function Home() {
         <section className="section rise" style={riseVars(2)}>
           <div className="section-head">
             <h2 className="section-title">Deals gần đây</h2>
-            <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
-              Làm mới
-            </button>
+            <div className="section-actions">
+              {deals.length > 0 && (
+                <button
+                  className={`btn btn-sm ${confirmClear ? 'btn-danger confirming' : 'btn-ghost'}`}
+                  onClick={() => void clearDeals()}
+                  disabled={clearingDeals}
+                  title="Xoá toàn bộ thông báo trên web và tin nhắn Telegram còn xoá được (dưới 48h)"
+                >
+                  {clearingDeals ? 'Đang xoá…' : confirmClear ? 'Chắc chắn xoá tất cả?' : 'Xoá tất cả'}
+                </button>
+              )}
+              <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
+                Làm mới
+              </button>
+            </div>
           </div>
 
           {deals.length === 0 ? (
@@ -277,10 +344,11 @@ export default function Home() {
             <div className="stack">
               {deals.map((d, i) => (
                 <DealCard
-                  key={`${d.item_id}-${i}`}
+                  key={d.id}
                   d={d}
                   currency={user?.currency ?? 'coin'}
                   style={riseVars(i)}
+                  onRemove={() => void removeDeal(d)}
                 />
               ))}
             </div>
@@ -391,7 +459,10 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
     <div className="screen-center login-screen">
       <BrandMark big />
       <h1 className="screen-title">csgoprice</h1>
-      <p className="login-sub">Nhập username Telegram để vào dashboard.</p>
+      <p className="login-sub">
+        Nhập username Telegram để vào dashboard. Telegram chỉ cho bot nhắn tin với người đã mở bot và
+        nhấn <b>/start</b> một lần.
+      </p>
 
       <form className="login-form" onSubmit={(e) => void submit(e)}>
         <label className="sr-only" htmlFor="tg-username">
@@ -427,11 +498,11 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
 
       {BOT_USERNAME && (
         <p className="login-hint">
-          Chưa có tài khoản? Mở{' '}
+          Chưa dùng bot lần nào? Mở{' '}
           <a href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">
             @{BOT_USERNAME}
           </a>{' '}
-          và nhấn <b>/start</b> trước.
+          và nhấn <b>Start</b> (chỉ cần một lần). Nếu từng chặn bot, mở lại và nhấn Start để bật thông báo.
         </p>
       )}
     </div>
@@ -506,39 +577,50 @@ function DealCard({
   d,
   currency,
   style,
+  onRemove,
 }: {
   d: Deal;
   currency: string;
   style: CSSProperties;
+  onRemove: () => void;
 }) {
   const iconUrl = parseIconUrl(d);
   return (
-    <a
-      className="card deal-card rise"
-      style={style}
-      href={`https://csgoempire.com/item/${d.item_id}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={`Mở ${d.market_name} trên CSGOEmpire`}
-    >
-      <div className="deal-thumb">
-        {iconUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={iconUrl} alt={d.market_name} loading="lazy" referrerPolicy="no-referrer" />
-        ) : (
-          <span className="deal-thumb-fallback">{initials(d.market_name)}</span>
-        )}
-      </div>
-      <div className="deal-name">
-        <div className="deal-title">{d.market_name}</div>
-        <div className="deal-time">{timeAgo(d.created_at)}</div>
-      </div>
-      <div className="deal-price">
-        <div className="deal-price-main">{fmtMoney(d.market_value, currency)}</div>
-        <div className="deal-price-sub">Rec {fmtMoney(d.suggested_price, currency)}</div>
-      </div>
-      <div className="deal-badge">−{(-d.above_recommended_price).toFixed(1)}%</div>
-    </a>
+    <div className="card deal-card rise" style={style}>
+      <a
+        className="deal-main"
+        href={`https://csgoempire.com/item/${d.item_id}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`Mở ${d.market_name} trên CSGOEmpire`}
+      >
+        <div className="deal-thumb">
+          {iconUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={iconUrl} alt={d.market_name} loading="lazy" referrerPolicy="no-referrer" />
+          ) : (
+            <span className="deal-thumb-fallback">{initials(d.market_name)}</span>
+          )}
+        </div>
+        <div className="deal-name">
+          <div className="deal-title">{d.market_name}</div>
+          <div className="deal-time">{timeAgo(d.created_at)}</div>
+        </div>
+        <div className="deal-price">
+          <div className="deal-price-main">{fmtMoney(d.market_value, currency)}</div>
+          <div className="deal-price-sub">Rec {fmtMoney(d.suggested_price, currency)}</div>
+        </div>
+        <div className="deal-badge">−{(-d.above_recommended_price).toFixed(1)}%</div>
+      </a>
+      <button
+        className="deal-del"
+        onClick={onRemove}
+        aria-label={`Xoá thông báo ${d.market_name}`}
+        title="Xoá thông báo này (kèm tin Telegram nếu còn xoá được)"
+      >
+        <TrashIcon />
+      </button>
+    </div>
   );
 }
 
@@ -892,6 +974,20 @@ function SparkIcon({ className }: { className?: string }) {
       <path
         d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3zM18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"
         fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function TrashIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 11v4.5M13.5 11v4.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );

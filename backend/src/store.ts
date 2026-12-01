@@ -8,6 +8,8 @@ const SCHEMA_STATEMENTS = [
     currency TEXT DEFAULT 'coin',
     is_active INTEGER DEFAULT 1,
     is_admin INTEGER DEFAULT 0,
+    delivery_error TEXT,
+    delivery_checked_at INTEGER,
     created_at TEXT DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS filters (
@@ -29,6 +31,7 @@ const SCHEMA_STATEMENTS = [
     above_recommended_price REAL,
     currency TEXT,
     payload TEXT,
+    message_id INTEGER,
     created_at TEXT DEFAULT (datetime('now'))
   )`,
   `CREATE TABLE IF NOT EXISTS meta (
@@ -85,8 +88,33 @@ async function migrateSentItems(env: Env): Promise<void> {
   ]);
 }
 
+/**
+ * Thêm cột mới cho DB cũ (idempotent). D1 không hỗ trợ "ADD COLUMN IF NOT EXISTS"
+ * nên phải đọc PRAGMA table_info trước.
+ */
+async function migrateColumns(env: Env): Promise<void> {
+  const [users, notifs] = await Promise.all([
+    env.DB.prepare("PRAGMA table_info('users')").all<{ name: string }>(),
+    env.DB.prepare("PRAGMA table_info('notifications')").all<{ name: string }>(),
+  ]);
+  const userCols = new Set((users.results ?? []).map((r) => r.name));
+  const notifCols = new Set((notifs.results ?? []).map((r) => r.name));
+  const stmts: D1PreparedStatement[] = [];
+  if (!userCols.has('delivery_error')) {
+    stmts.push(env.DB.prepare('ALTER TABLE users ADD COLUMN delivery_error TEXT'));
+  }
+  if (!userCols.has('delivery_checked_at')) {
+    stmts.push(env.DB.prepare('ALTER TABLE users ADD COLUMN delivery_checked_at INTEGER'));
+  }
+  if (!notifCols.has('message_id')) {
+    stmts.push(env.DB.prepare('ALTER TABLE notifications ADD COLUMN message_id INTEGER'));
+  }
+  if (stmts.length > 0) await env.DB.batch(stmts);
+}
+
 export async function initSchema(env: Env): Promise<void> {
   await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
+  await migrateColumns(env);
   // Index tạo SAU migration: bảng cũ (id, created_at) chưa có cột item_id.
   await migrateSentItems(env);
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_sent_item ON sent_items(item_id)').run();
@@ -111,11 +139,36 @@ export async function upsertUser(
   env: Env,
   u: { telegram_user_id: number; username?: string | null; chat_id: number },
 ): Promise<void> {
+  // /start (lại) = người dùng đã mở bot -> xoá trạng thái lỗi gửi trước đó.
   await env.DB.prepare(
-    `INSERT INTO users (telegram_user_id, username, chat_id) VALUES (?, ?, ?)
-     ON CONFLICT(telegram_user_id) DO UPDATE SET username = excluded.username, chat_id = excluded.chat_id`,
+    `INSERT INTO users (telegram_user_id, username, chat_id, delivery_error, delivery_checked_at)
+     VALUES (?, ?, ?, NULL, NULL)
+     ON CONFLICT(telegram_user_id) DO UPDATE SET
+       username = excluded.username,
+       chat_id = excluded.chat_id,
+       is_active = 1,
+       delivery_error = NULL,
+       delivery_checked_at = NULL`,
   )
     .bind(u.telegram_user_id, u.username ?? null, u.chat_id)
+    .run();
+}
+
+/** Ghi nhận lỗi gửi Telegram gần nhất (null = gửi được). */
+export async function setUserDelivery(env: Env, uid: number, error: string | null): Promise<void> {
+  await env.DB.prepare(
+    'UPDATE users SET delivery_error = ?, delivery_checked_at = ? WHERE telegram_user_id = ?',
+  )
+    .bind(error, Date.now(), uid)
+    .run();
+}
+
+/** Gửi thành công -> xoá cảnh báo cũ (chỉ ghi khi đang có lỗi). */
+export async function clearUserDelivery(env: Env, uid: number): Promise<void> {
+  await env.DB.prepare(
+    'UPDATE users SET delivery_error = NULL, delivery_checked_at = NULL WHERE telegram_user_id = ? AND delivery_error IS NOT NULL',
+  )
+    .bind(uid)
     .run();
 }
 
@@ -237,14 +290,16 @@ export interface NotificationRow {
   above_recommended_price: number;
   currency: Currency;
   payload: string;
+  /** message_id của tin nhắn Telegram (để xoá tin khi xoá thông báo). */
+  message_id?: number | null;
 }
 
 export async function insertNotifications(env: Env, rows: NotificationRow[]): Promise<void> {
   const stmt = env.DB.prepare(
-    `INSERT INTO notifications (user_id, filter_id, item_id, market_name, market_value, suggested_price, above_recommended_price, currency, payload)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO notifications (user_id, filter_id, item_id, market_name, market_value, suggested_price, above_recommended_price, currency, payload, message_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const CHUNK = 10; // D1 giới hạn 100 tham số bound mỗi query -> 10 dòng × 9 = 90
+  const CHUNK = 9; // D1 giới hạn 100 tham số bound mỗi query -> 9 dòng × 10 = 90
   for (let i = 0; i < rows.length; i += CHUNK) {
     const batch = rows.slice(i, i + CHUNK).map((r) =>
       stmt.bind(
@@ -257,6 +312,7 @@ export async function insertNotifications(env: Env, rows: NotificationRow[]): Pr
         r.above_recommended_price,
         r.currency,
         r.payload,
+        r.message_id ?? null,
       ),
     );
     await env.DB.batch(batch);
@@ -270,6 +326,41 @@ export async function listRecentNotifications(env: Env, uid: number, limit = 10)
     .bind(uid, limit)
     .all();
   return res.results ?? [];
+}
+
+export interface NotificationRef {
+  id: number;
+  message_id: number | null;
+}
+
+/** Thông báo của user kèm message_id Telegram (để xoá tin khi xoá hàng loạt). */
+export async function listNotificationsForDelete(env: Env, uid: number): Promise<NotificationRef[]> {
+  const res = await env.DB.prepare(
+    'SELECT id, message_id FROM notifications WHERE user_id = ?',
+  )
+    .bind(uid)
+    .all<NotificationRef>();
+  return res.results ?? [];
+}
+
+export async function getNotificationRef(env: Env, uid: number, id: number): Promise<NotificationRef | null> {
+  return (
+    (await env.DB.prepare('SELECT id, message_id FROM notifications WHERE id = ? AND user_id = ?')
+      .bind(id, uid)
+      .first<NotificationRef>()) ?? null
+  );
+}
+
+export async function deleteNotification(env: Env, uid: number, id: number): Promise<boolean> {
+  const res = await env.DB.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?')
+    .bind(id, uid)
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+
+export async function deleteAllNotifications(env: Env, uid: number): Promise<number> {
+  const res = await env.DB.prepare('DELETE FROM notifications WHERE user_id = ?').bind(uid).run();
+  return res.meta?.changes ?? 0;
 }
 
 // ---------- sent_items (item đã thấy/gửi theo từng user + giá lần gửi) ----------

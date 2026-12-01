@@ -198,8 +198,13 @@ a:hover {
   margin-bottom: 14px;
 }
 
-.section-title {
-  margin: 0;
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-title {  margin: 0;
   font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.02em;
@@ -553,15 +558,55 @@ label {
 .deal-card {
   display: flex;
   align-items: center;
+  padding: 0;
+}
+
+.deal-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
   gap: 14px;
-  padding: 12px 16px 12px 12px;
+  min-width: 0;
+  padding: 12px 6px 12px 12px;
   color: inherit;
   text-decoration: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.deal-card:focus-visible {
+.deal-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-lg);
+}
+
+.deal-del {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-right: 8px;
+  padding: 0;
+  color: var(--text-3);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.deal-del svg {
+  width: 19px;
+  height: 19px;
+}
+
+.deal-del:hover {
+  color: #ff6b63;
+  background: var(--red-soft);
+}
+
+.deal-del:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1133,15 +1178,21 @@ label {
 }
 
 @media (max-width: 560px) {
-  .deal-card {
+  .deal-main {
     display: grid;
+    flex: 1;
     grid-template-columns: 56px minmax(0, 1fr) auto;
     grid-template-areas:
       'thumb name badge'
       'thumb price price';
     column-gap: 12px;
     row-gap: 6px;
-    padding: 12px;
+    padding: 12px 4px 12px 12px;
+  }
+
+  .deal-del {
+    align-self: start;
+    margin-top: 6px;
   }
 
   .deal-thumb {

@@ -25,37 +25,104 @@ export function itemImageUrl(iconUrl: string | null | undefined, thumb = true): 
   return iconUrl;
 }
 
-async function api(env: Env, method: string, body: Record<string, unknown>): Promise<boolean> {
+export interface TgResult {
+  ok: boolean;
+  status: number;
+  description?: string;
+  /** message_id của tin vừa gửi (sendMessage/sendPhoto). */
+  messageId?: number;
+}
+
+async function parseTgResponse(res: Response): Promise<TgResult> {
+  let data: { ok?: boolean; description?: string; result?: { message_id?: number } } | null = null;
+  try {
+    data = await res.json();
+  } catch {
+    // response không phải JSON
+  }
+  return {
+    ok: res.ok && data?.ok !== false,
+    status: res.status,
+    description: data?.description,
+    messageId: typeof data?.result?.message_id === 'number' ? data.result.message_id : undefined,
+  };
+}
+
+function networkError(e: unknown): TgResult {
+  return { ok: false, status: 0, description: e instanceof Error ? e.message : 'network error' };
+}
+
+async function api(env: Env, method: string, body: Record<string, unknown>): Promise<TgResult> {
   try {
     const res = await fetch(`${TG}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    return res.ok;
-  } catch {
-    return false;
+    return parseTgResponse(res);
+  } catch (e) {
+    return networkError(e);
   }
 }
 
 /** API Telegram với multipart FormData (gửi ảnh PNG). */
-async function apiForm(env: Env, method: string, form: FormData): Promise<boolean> {
+async function apiForm(env: Env, method: string, form: FormData): Promise<TgResult> {
   try {
     const res = await fetch(`${TG}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
       method: 'POST',
       body: form,
     });
-    return res.ok;
-  } catch {
-    return false;
+    return parseTgResponse(res);
+  } catch (e) {
+    return networkError(e);
   }
 }
 
+/** Lỗi không thể tự khỏi khi retry: user chặn bot / chưa start / tài khoản bị khoá. */
+function isDeliveryBlocked(r: TgResult): boolean {
+  const d = (r.description ?? '').toLowerCase();
+  return (
+    r.status === 403 ||
+    d.includes('bot was blocked') ||
+    d.includes('user is deactivated') ||
+    d.includes('chat not found')
+  );
+}
+
+/** Thông báo lỗi gửi dễ hiểu để hiện trên dashboard. */
+export function describeDeliveryError(r: TgResult): string {
+  const d = (r.description ?? '').toLowerCase();
+  if (d.includes('blocked')) return 'Bạn đã chặn bot. Mở bot Telegram và nhấn Start để bật lại thông báo.';
+  if (d.includes('chat not found')) return 'Bot chưa có cuộc trò chuyện với tài khoản này. Mở bot và nhấn /start.';
+  if (d.includes('deactivated')) return 'Tài khoản Telegram đã bị vô hiệu hoá.';
+  if (r.status === 0) return 'Không kết nối được tới Telegram (lỗi tạm thời, sẽ tự thử lại).';
+  return r.description ?? `Telegram trả lỗi ${r.status}.`;
+}
+
 export async function sendMessage(env: Env, chatId: number, text: string): Promise<boolean> {
-  return api(env, 'sendMessage', { chat_id: chatId, text });
+  return (await api(env, 'sendMessage', { chat_id: chatId, text })).ok;
+}
+
+/** Xoá tin nhắn bot đã gửi. Telegram chỉ cho xoá tin < 48h; tin cũ hơn sẽ trả lỗi. */
+export async function deleteTelegramMessage(
+  env: Env,
+  chatId: number,
+  messageId: number,
+): Promise<boolean> {
+  const r = await api(env, 'deleteMessage', { chat_id: chatId, message_id: messageId });
+  return r.ok;
 }
 
 /** Gửi thông báo deal: ảnh card + caption, kèm link item chi tiết: https://csgoempire.com/item/{id} */
+export interface SendDealResult {
+  ok: boolean;
+  /** message_id của tin Telegram (để xoá khi user xoá thông báo). */
+  messageId: number | null;
+  error?: string;
+  /** true = user chặn bot / chưa start / tài khoản bị khoá (retry vô ích ngay). */
+  blocked?: boolean;
+}
+
 export async function sendDeal(
   env: Env,
   chatId: number,
@@ -73,7 +140,7 @@ export async function sendDeal(
     aboveRecommended?: number;
     wear?: number | null;
   },
-): Promise<boolean> {
+): Promise<SendDealResult> {
   const text = [
     `${opts.marketName}`,
     `💰 Giá: ${opts.price}`,
@@ -115,9 +182,10 @@ export async function sendDeal(
         form.append('caption', text);
         form.append('reply_markup', JSON.stringify(replyMarkup));
         form.append('photo', new Blob([png as unknown as ArrayBuffer], { type: 'image/png' }), 'deal.png');
-        const ok = await apiForm(env, 'sendPhoto', form);
-        console.log(`sendDeal: card sendPhoto ok=${ok}`);
-        if (ok) return true;
+        const r = await apiForm(env, 'sendPhoto', form);
+        console.log(`sendDeal: card sendPhoto ok=${r.ok}`);
+        if (r.ok) return { ok: true, messageId: r.messageId ?? null };
+        if (isDeliveryBlocked(r)) return { ok: false, messageId: null, error: describeDeliveryError(r), blocked: true };
       }
     } catch (e) {
       console.log(`sendDeal: card render/send failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
@@ -127,23 +195,31 @@ export async function sendDeal(
 
   // 2) Fallback: gửi ảnh item theo URL; nếu vẫn lỗi thì gửi text.
   if (opts.iconUrl) {
-    const photoOk = await api(env, 'sendPhoto', {
+    const r = await api(env, 'sendPhoto', {
       chat_id: chatId,
       photo: opts.iconUrl,
       caption: text,
       reply_markup: replyMarkup,
     });
-    if (photoOk) {
+    if (r.ok) {
       console.log('sendDeal: fallback photo-by-url ok');
-      return true;
+      return { ok: true, messageId: r.messageId ?? null };
     }
+    if (isDeliveryBlocked(r)) return { ok: false, messageId: null, error: describeDeliveryError(r), blocked: true };
   }
   console.log('sendDeal: fallback text');
-  return api(env, 'sendMessage', {
+  const r = await api(env, 'sendMessage', {
     chat_id: chatId,
     text,
     reply_markup: replyMarkup,
   });
+  if (r.ok) return { ok: true, messageId: r.messageId ?? null };
+  return {
+    ok: false,
+    messageId: null,
+    error: describeDeliveryError(r),
+    blocked: isDeliveryBlocked(r),
+  };
 }
 
 // ---------- webhook ----------

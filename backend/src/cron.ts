@@ -91,6 +91,12 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   console.log(`cron: fetched ${items.length} items`);
 
   const users = new Map<number, UserRow>((await listActiveUsers(env)).map((u) => [u.telegram_user_id, u]));
+  // User từng bị chặn/chưa start: tạm bỏ qua, mỗi giờ thử lại 1 lần (nhẹ nhàng)
+  // để tự phục hồi nếu họ đã mở lại bot mà không nhấn /start.
+  const DELIVERY_RETRY_MS = 60 * 60 * 1000;
+  const isDeliveryBlocked = (u: UserRow): boolean =>
+    !!u.delivery_error && Date.now() - (u.delivery_checked_at ?? 0) < DELIVERY_RETRY_MS;
+  let blockedSkipped = 0;
 
   // Trạng thái "đã thấy/gửi" + giá lần gửi gần nhất, theo từng user.
   const sent = await listSentPrices(env);
@@ -140,6 +146,10 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
     for (const f of filters) {
       const user = users.get(f.user_id);
       if (!user || !user.chat_id) continue; // chưa nhấn /start cho bot -> chưa gửi được
+      if (isDeliveryBlocked(user)) {
+        blockedSkipped += 1;
+        continue;
+      }
       if (baselined.has(user.telegram_user_id)) continue;
 
       const key = `${f.user_id}:${item.id}`;
@@ -155,7 +165,7 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   }
 
   const maxCards = Math.max(1, parseInt(env.MAX_CARDS_PER_RUN ?? '12', 10) || 12);
-  console.log(`cron: matches=${matches.length} maxCards=${maxCards}`);
+  console.log(`cron: matches=${matches.length} maxCards=${maxCards} blockedSkipped=${blockedSkipped}`);
   if (matches.length === 0) {
     await pruneSent(env, currentIds);
     return [];

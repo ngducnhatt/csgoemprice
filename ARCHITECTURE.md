@@ -272,7 +272,9 @@ Quy tắc khớp (`matchItem`):
 | `/api/me` | GET/PATCH | Thông tin + cài đặt currency |
 | `/api/filters` | GET/POST | List / tạo filter |
 | `/api/filters/:id` | PATCH/DELETE | Sửa / xoá / bật-tắt |
-| `/api/deals` | GET | Deals hiện tại / lịch sử |
+| `/api/deals` | GET | Deals hiện tại / lịch sử (kèm `message_id`) |
+| `/api/notifications` | DELETE | Xoá toàn bộ thông báo + tin Telegram (tin < 48h) |
+| `/api/notifications/:id` | DELETE | Xoá 1 thông báo + tin Telegram tương ứng |
 
 ### `wrangler.toml`
 ```toml

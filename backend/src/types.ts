@@ -56,6 +56,10 @@ export interface UserRow {
   currency: Currency;
   is_active: number;
   is_admin: number;
+  /** Lỗi gửi Telegram gần nhất (null = đang gửi được). */
+  delivery_error?: string | null;
+  /** epoch ms của lần kiểm tra gửi gần nhất. */
+  delivery_checked_at?: number | null;
 }
 
 export interface Env {

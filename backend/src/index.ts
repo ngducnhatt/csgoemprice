@@ -5,7 +5,7 @@ import { handleCron, type SendPayload } from './cron';
 import { handleTelegramWebhook, sendDeal, itemImageUrl } from './telegram';
 import { fetchTopDeals } from './csgoempire';
 import { fmt } from './currency';
-import { initSchema, getMeta, setMeta, insertNotifications, markSent } from './store';
+import { initSchema, getMeta, setMeta, insertNotifications, markSent, setUserDelivery, clearUserDelivery } from './store';
 import { renderDealCard } from './card';
 import api from './api';
 
@@ -193,7 +193,7 @@ app.post('/internal/send', async (c) => {
   if (c.req.header('x-cron-secret') !== c.env.CRON_SECRET) return c.json({ error: 'forbidden' }, 403);
   const b = (await c.req.json()) as SendPayload;
   if (!b.chatId || !b.itemId) return c.json({ error: 'invalid payload' }, 400);
-  const ok = await sendDeal(c.env, b.chatId, {
+  const res = await sendDeal(c.env, b.chatId, {
     itemId: b.itemId,
     marketName: b.marketName,
     price: b.price,
@@ -206,7 +206,7 @@ app.post('/internal/send', async (c) => {
     aboveRecommended: b.aboveRecommended,
     wear: b.wear,
   });
-  if (ok) {
+  if (res.ok) {
     await insertNotifications(c.env, [
       {
         user_id: b.userId,
@@ -218,11 +218,20 @@ app.post('/internal/send', async (c) => {
         above_recommended_price: b.aboveRecommended,
         currency: b.currency,
         payload: b.payload,
+        message_id: res.messageId,
       },
     ]);
     await markSent(c.env, b.userId, b.itemId, b.marketValue);
+    await clearUserDelivery(c.env, b.userId);
+  } else {
+    // Chỉ lưu cảnh báo khi lỗi do phía user (chặn bot / chưa start / bị khoá).
+    // Lỗi mạng tạm thời thì để cron thử lại ngay vòng sau, không hiện cảnh báo.
+    if (res.blocked) {
+      await setUserDelivery(c.env, b.userId, res.error ?? 'Không gửi được tin nhắn Telegram.');
+    }
+    console.error(`send: item=${b.itemId} user=${b.userId} blocked=${res.blocked ? 1 : 0} error=${res.error ?? 'unknown'}`);
   }
-  return c.json({ ok });
+  return c.json({ ok: res.ok });
 });
 
 app.route('/', api);

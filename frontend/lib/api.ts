@@ -28,9 +28,13 @@ export interface User {
   chat_id: number;
   currency: Currency;
   is_active: number;
+  /** Lỗi gửi Telegram gần nhất (null = gửi được). */
+  delivery_error?: string | null;
+  delivery_checked_at?: number | null;
 }
 
 export interface Deal {
+  id: number;
   item_id: number;
   market_name: string;
   market_value: number;
@@ -39,6 +43,8 @@ export interface Deal {
   currency: string;
   created_at: string;
   payload?: string;
+  /** message_id của tin Telegram (null với thông báo cũ trước khi có tính năng xoá). */
+  message_id?: number | null;
 }
 
 const WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || '';
@@ -100,5 +106,12 @@ export const api = {
     req<{ ok: boolean }>(`/api/filters/${id}`, 'PATCH', b),
   deleteFilter: (id: string) => req<{ ok: boolean }>(`/api/filters/${id}`, 'DELETE'),
   deals: (limit = 50) => req<{ deals: Deal[] }>(`/api/deals?limit=${limit}`),
+  deleteDeal: (id: number) =>
+    req<{ ok: boolean; telegramDeleted: boolean }>(`/api/notifications/${id}`, 'DELETE'),
+  deleteAllDeals: () =>
+    req<{ ok: boolean; removed: number; telegramDeleted: number; telegramMissing: number }>(
+      '/api/notifications',
+      'DELETE',
+    ),
   searchItems: (q: string) => req<{ items: string[] }>(`/api/items/search?q=${encodeURIComponent(q)}`),
 };
