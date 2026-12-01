@@ -871,40 +871,21 @@ label {
   line-height: 1.5;
 }
 
-.login-guide {
-  width: min(340px, 100%);
-  margin-top: 4px;
-  padding: 14px 16px;
-  text-align: left;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
+.connect-screen {
+  gap: 12px;
 }
 
-.login-guide .login-guide-title {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.45;
+.connect-screen .login-sub {
+  max-width: 340px;
+  margin: 0 0 6px;
 }
 
-.login-guide-steps {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.6;
-}
-
-.login-guide-steps li + li {
-  margin-top: 2px;
-}
-
-.login-guide-actions {
+.connect-cta {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  margin-top: 12px;
+  width: min(340px, 100%);
 }
 
 .sr-only {

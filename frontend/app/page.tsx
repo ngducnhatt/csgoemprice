@@ -439,24 +439,23 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const [notStarted, setNotStarted] = useState(false);
 
   const doLogin = async () => {
     const value = username.trim().replace(/^@+/, '');
     if (!value || busy) return;
     setBusy(true);
     setLoginError('');
-    setNotStarted(false);
     try {
       const r = await api.login(value);
       setToken(r.token);
       await onLoggedIn();
     } catch (err) {
+      // Chưa từng /start -> sang trang hướng dẫn kết nối bot.
       if (err instanceof ApiError && err.code === 'not_started') {
-        setNotStarted(true);
-      } else {
-        setLoginError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
+        window.location.href = `/connect?u=${encodeURIComponent(value)}`;
+        return;
       }
+      setLoginError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
     } finally {
       setBusy(false);
     }
@@ -492,7 +491,6 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
             value={username}
             onChange={(e) => {
               setUsername(e.target.value.replace(/^@+/, ''));
-              setNotStarted(false);
               setLoginError('');
             }}
             placeholder="username"
@@ -515,40 +513,7 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
         </p>
       )}
 
-      {notStarted && (
-        <div className="login-guide" role="status">
-          <p className="login-guide-title">
-            Tài khoản <b>@{username.trim().replace(/^@+/, '')}</b> chưa mở bot lần nào.
-          </p>
-          <ol className="login-guide-steps">
-            <li>
-              Mở Telegram và vào{' '}
-              {BOT_USERNAME ? <b>@{BOT_USERNAME}</b> : 'bot của bạn'}.
-            </li>
-            <li>
-              Nhấn nút <b>Start</b> (hoặc gửi <b>/start</b>).
-            </li>
-            <li>
-              Quay lại đây và bấm <b>Kiểm tra lại</b>.
-            </li>
-          </ol>
-          <div className="login-guide-actions">
-            <a className="btn btn-accent btn-sm" href={botUrl} target="_blank" rel="noreferrer">
-              Mở {BOT_USERNAME ? `@${BOT_USERNAME}` : 'Telegram'}
-            </a>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => void doLogin()}
-              disabled={busy}
-            >
-              {busy ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {BOT_USERNAME && !notStarted && (
+      {BOT_USERNAME && (
         <p className="login-hint">
           Chưa dùng bot lần nào? Mở{' '}
           <a href={botUrl} target="_blank" rel="noreferrer">
