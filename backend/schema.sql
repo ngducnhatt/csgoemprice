@@ -36,18 +36,17 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT
 );
 
--- QR login: mỗi dòng là 1 mã QR dùng 1 lần (3 phút). Bot xác nhận qua /start login_<token>.
--- Lưu SHA-256 của token (không lưu token gốc).
-CREATE TABLE IF NOT EXISTS login_requests (
-  token_hash       TEXT PRIMARY KEY,
-  status           TEXT NOT NULL DEFAULT 'pending', -- pending | confirmed | consumed
-  telegram_user_id INTEGER,
-  username         TEXT,
-  chat_id          INTEGER,
-  expires_at       INTEGER NOT NULL,                -- epoch ms
-  created_at       TEXT DEFAULT (datetime('now'))
+-- Item đã thấy/gửi theo TỪNG user + giá tại lần thông báo gần nhất.
+-- Giá khác đi (và item vẫn khớp filter) => gửi thông báo lại.
+-- price = NULL: đã thấy nhưng chưa từng gửi (dữ liệu cũ) — lần cron sau ghi giá hiện tại.
+CREATE TABLE IF NOT EXISTS sent_items (
+  user_id    INTEGER NOT NULL,
+  item_id    INTEGER NOT NULL,
+  price      REAL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, item_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_filters_user    ON filters(user_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_notifications_u ON notifications(user_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_login_requests_exp ON login_requests(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sent_item       ON sent_items(item_id);

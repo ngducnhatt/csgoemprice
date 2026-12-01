@@ -120,11 +120,11 @@ GET https://csgoempire.com/api/v2/metadata/exchange-rates
 └───────────────────────────────┬─────────────────────────────────────────┘
                                 │ binding
                         ┌───────▼────────┐
-                        │   D1 (SQLite)  │ users·filters·notifications·login_requests·meta
+                        │   D1 (SQLite)  │ users·filters·notifications·sent_items·meta
                         └───────┬────────┘
                                 │ /api/*
                         ┌───────▼───────────────────────┐
-                        │ Vercel (Next.js) Dashboard    │ QR login (t.me deep-link)
+                        │ Vercel (Next.js) Dashboard    │ login bằng username Telegram
                         └───────────────────────────────┘
 
   Telegram user ◀── sendMessage (deal) ── Worker
@@ -268,9 +268,7 @@ Quy tắc khớp (`matchItem`):
 | `/cron` | — | Poll deals + diff + match + gửi Telegram |
 | `/telegram` | POST | Webhook Telegram Bot |
 | `/ingest` | POST | (fallback) nhận snapshot từ extension |
-| `/api/auth/qr/start` | POST | Tạo mã QR login (`t.me/<bot>?start=login_<token>`, TTL 3 phút) |
-| `/api/auth/qr/status` | POST | Poll trạng thái QR → session token (mỗi mã dùng 1 lần) |
-| `/api/auth/telegram` | POST | (legacy) Xác thực Telegram Login Widget |
+| `/api/auth/login` | POST | Đăng nhập bằng username Telegram (user đã `/start` bot) → session token |
 | `/api/me` | GET/PATCH | Thông tin + cài đặt currency |
 | `/api/filters` | GET/POST | List / tạo filter |
 | `/api/filters/:id` | PATCH/DELETE | Sửa / xoá / bật-tắt |
@@ -321,10 +319,9 @@ DASHBOARD_URL = "https://<app>.vercel.app"
 
 ## 9. Vercel — Dashboard
 
-- Next.js (App Router) + TypeScript. Đăng nhập bằng **mã QR Telegram** (không dùng Login Widget, không cần `/setdomain`).
-  1. `POST /api/auth/qr/start` → token 128-bit ngẫu nhiên, lưu D1 `login_requests` (TTL 3 phút).
-  2. QR chứa `https://t.me/<bot>?start=login_<token>`. Quét → bot webhook nhận `/start login_<token>` → đánh dấu `confirmed`.
-  3. Dashboard poll `POST /api/auth/qr/status` mỗi 2s → nhận session token HMAC (7 ngày); token QR bị `consumed` (dùng 1 lần).
+- Next.js (App Router) + TypeScript. Đăng nhập bằng **username Telegram** (không dùng QR/Login Widget).
+  1. Người dùng nhấn `/start` cho bot → webhook lưu username + chat_id vào D1.
+  2. Dashboard gọi `POST /api/auth/login` với username → tìm user đã có chat_id → cấp session token HMAC (7 ngày).
 - Trang: `/` (filter + deals), `/filters/new` (builder đầy đủ), `/deals` (lịch sử), `/settings` (currency).
 - Không query D1 trực tiếp; mọi thứ qua Worker `/api/*`.
 

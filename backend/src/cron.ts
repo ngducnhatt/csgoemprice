@@ -4,13 +4,14 @@ import { fmt } from './currency';
 import { filterLabel, matchItem } from './matcher';
 import {
   baselineSent,
-  countSent,
+  countSentForUser,
   getMeta,
   listActiveFilters,
   listActiveUsers,
-  listSentIds,
+  listSentPrices,
   pruneSent,
   setMeta,
+  setSentPriceIfUnknown,
 } from './store';
 import { itemImageUrl } from './telegram';
 
@@ -89,33 +90,64 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   const currentIds = items.map((i) => i.id);
   console.log(`cron: fetched ${items.length} items`);
 
-  // Baseline lần đầu: đánh dấu toàn bộ market là "đã thấy", không gửi gì.
-  if ((await countSent(env)) === 0) {
-    await baselineSent(env, currentIds);
-    console.log(`cron: baseline snapshot (${currentIds.length} ids)`);
-    return [];
+  const users = new Map<number, UserRow>((await listActiveUsers(env)).map((u) => [u.telegram_user_id, u]));
+
+  // Trạng thái "đã thấy/gửi" + giá lần gửi gần nhất, theo từng user.
+  const sent = await listSentPrices(env);
+  const baselined = new Set<number>();
+
+  for (const uid of users.keys()) {
+    const tracked = await countSentForUser(env, uid);
+    if (tracked === 0) {
+      // User mới: chụp baseline toàn bộ market hiện tại, không gửi gì.
+      await baselineSent(
+        env,
+        uid,
+        items.map((i) => ({ id: i.id, price: i.market_value })),
+      );
+      for (const it of items) sent.set(`${uid}:${it.id}`, it.market_value);
+      baselined.add(uid);
+      console.log(`cron: baseline snapshot cho user ${uid} (${items.length} items)`);
+      continue;
+    }
+
+    // Dữ liệu cũ: item đã thấy nhưng chưa lưu giá -> ghi nhận giá hiện tại, không gửi.
+    const unknown: { user_id: number; item_id: number; price: number }[] = [];
+    for (const it of items) {
+      const key = `${uid}:${it.id}`;
+      if (sent.get(key) === null) {
+        unknown.push({ user_id: uid, item_id: it.id, price: it.market_value });
+        sent.set(key, it.market_value);
+      }
+    }
+    if (unknown.length > 0) await setSentPriceIfUnknown(env, unknown);
   }
 
-  const sent = await listSentIds(env);
-  const newItems = items.filter((i) => !sent.has(i.id));
-  console.log(`cron: newItems=${newItems.length}`);
-  if (newItems.length === 0) {
+  // Tất cả user đều vừa baseline -> chưa gửi gì lần này.
+  if (users.size > 0 && baselined.size === users.size) {
     await pruneSent(env, currentIds);
     return [];
   }
 
-  const users = new Map<number, UserRow>((await listActiveUsers(env)).map((u) => [u.telegram_user_id, u]));
   const rates = await getRates(env);
 
-  // Match new items với từng filter, dedup theo (user, item).
+  // Ứng viên gửi: item chưa từng gửi cho user, HOẶC giá đã thay đổi so với lần gửi
+  // gần nhất (và vẫn khớp filter) -> cho thông báo lại.
   const matches: { user: UserRow; filter: FilterRow; item: CsgoItem }[] = [];
   const seenPairs = new Set<string>();
-  for (const item of newItems) {
+  for (const item of items) {
+    const price = item.market_value;
     for (const f of filters) {
       const user = users.get(f.user_id);
       if (!user || !user.chat_id) continue; // chưa nhấn /start cho bot -> chưa gửi được
-      if (!matchItem(f.conditions, item)) continue;
+      if (baselined.has(user.telegram_user_id)) continue;
+
       const key = `${f.user_id}:${item.id}`;
+      const prevPrice = sent.get(key);
+      // Đã gửi với đúng giá này -> bỏ qua. Giá khác (hoặc chưa từng gửi) -> xét tiếp.
+      if (prevPrice != null && Math.abs(prevPrice - price) < 0.001) continue;
+
+      if (!matchItem(f.conditions, item)) continue;
       if (seenPairs.has(key)) continue;
       seenPairs.add(key);
       matches.push({ user, filter: f, item });

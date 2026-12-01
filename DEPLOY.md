@@ -104,7 +104,7 @@ Cần thấy `"url": "https://<WORKER_URL>/telegram"` và không có `last_error
 curl https://<WORKER_URL>/health        # trả về {"ok":true}
 ```
 
-Mở Telegram, nhắn `/start` cho bot. Sau đó mở dashboard web, quét mã QR để đăng nhập và tạo filter.
+Mở Telegram, nhắn `/start` cho bot. Sau đó mở dashboard web, nhập username Telegram để đăng nhập và tạo filter.
 
 > **Lưu ý baseline:** lần chạy cron đầu tiên (sau 1 chu kỳ cron, mặc định 3 phút) sẽ chỉ ghi nhận item hiện có, **chưa gửi thông báo**. Từ chu kỳ sau mới báo item **mới** xuất hiện khớp filter.
 
@@ -116,14 +116,14 @@ Dashboard nằm trong `frontend/`.
 
 ### 2.1 Không cần `/setdomain`
 
-Dashboard dùng **QR login qua bot deep-link** (`https://t.me/<bot>?start=login_<token>`), không dùng Telegram Login Widget nên **không cần** `/setdomain` trong BotFather.
+Dashboard đăng nhập bằng **username Telegram**: người dùng nhấn `/start` cho bot trước (webhook lưu username + chat_id), rồi nhập username ở trang đăng nhập. Không dùng Telegram Login Widget nên **không cần** `/setdomain` trong BotFather.
 
 Worker tự lấy username bot qua `getMe` và cache vào D1. Nếu muốn cố định, thêm vào `wrangler.toml`:
 ```toml
 TELEGRAM_BOT_USERNAME = "mydeals_bot"   # không có @
 ```
 
-> Điều kiện bắt buộc: webhook Telegram đã trỏ về Worker (bước 1.7), vì bot phải nhận được `/start login_<token>` khi người dùng quét mã.
+> Điều kiện bắt buộc: webhook Telegram đã trỏ về Worker (bước 1.7), vì bot phải nhận `/start` để lưu tài khoản trước khi đăng nhập web.
 
 ### 2.2 Cấu hình env
 
@@ -164,7 +164,7 @@ npx vercel --prod
 
 ### 2.4 Test
 
-Mở URL Vercel → quét mã QR bằng camera điện thoại → Telegram mở bot → nhấn **Start** → dashboard tự đăng nhập. Mã QR sống 3 phút và chỉ dùng được 1 lần; hết hạn thì bấm “Tạo mã mới”. Filter tạo trên web dùng chung với bot (cùng `telegram_user_id`).
+Mở URL Vercel → nhập username Telegram (đã nhấn `/start` cho bot) → bấm **Đăng nhập**. Filter tạo trên web dùng chung với bot (cùng `telegram_user_id`).
 
 ---
 
@@ -173,9 +173,9 @@ Mở URL Vercel → quét mã QR bằng camera điện thoại → Telegram mở
 | Vấn đề | Nguyên nhân / cách xử lý |
 |---|---|
 | Webhook không nhận lệnh | Chạy `getWebhookInfo`; kiểm tra URL đúng và bot token đúng. |
-| Quét QR nhưng dashboard không tự đăng nhập | Bot chưa nhận được `/start login_<token>`: kiểm tra webhook (bước 1.7), thử nhắn `/start` cho bot. Mã hết hạn sau 3 phút → bấm “Tạo mã mới”. |
-| QR báo “không hợp lệ hoặc đã hết hạn” | Mã đã dùng hoặc quá 3 phút. Tạo mã mới trên dashboard rồi quét lại. |
-| Trình quét không mở được bot | Dùng camera điện thoại (không dùng mục Telegram → Settings → Devices → Add Device — mục đó chỉ nhận QR đăng nhập Telegram Web). |
+| Đăng nhập báo “Không tìm thấy tài khoản” | User chưa nhấn `/start` cho bot (DB chưa có `chat_id`), hoặc gõ sai username. Kiểm tra webhook (bước 1.7) rồi nhắn `/start` lại. |
+| Username đổi sau khi đã `/start` | DB lưu username tại lần `/start` gần nhất — nhắn `/start` lại để cập nhật rồi đăng nhập bằng username mới. |
+| Đăng nhập được nhưng API trả 401 | Session HMAC hết hạn (7 ngày) hoặc `TELEGRAM_BOT_TOKEN` đổi → đăng nhập lại. |
 | Log cron: `fetchDeals failed ... rate_limited` | CSGOEmpire chặn/tốc độ khi fetch nhiều trang từ IP Cloudflare. **Thêm `CSE_API_KEY`** (per_page 200 → 2500, còn ~2 request/chu kỳ) — đây là nguyên nhân phổ biến nhất khi dùng filter giảm giá 0%. |
 | Worker trả `csgoempire_blocked_403` | IP datacenter bị CSGOEmpire chặn. Thêm `CSE_API_KEY`; nếu vẫn chặn thì phải đổi vùng/route hoặc dùng extension làm nguồn (chưa triển khai). |
 | Cron không chạy | Kiểm tra `[triggers] crons` trong `wrangler.toml`; xem log ở Cloudflare dashboard → worker → Logs. |

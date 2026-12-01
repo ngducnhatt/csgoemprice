@@ -36,25 +36,60 @@ const SCHEMA_STATEMENTS = [
     value TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS sent_items (
-    id INTEGER PRIMARY KEY,
-    created_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS login_requests (
-    token_hash TEXT PRIMARY KEY,
-    status TEXT NOT NULL DEFAULT 'pending',
-    telegram_user_id INTEGER,
-    username TEXT,
-    chat_id INTEGER,
-    expires_at INTEGER NOT NULL,
-    created_at TEXT DEFAULT (datetime('now'))
+    user_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    price REAL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_filters_user ON filters(user_id, is_active)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_u ON notifications(user_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_login_requests_exp ON login_requests(expires_at)`,
 ];
+
+/**
+ * Nâng cấp bảng sent_items cũ (id, created_at) -> (user_id, item_id, price, created_at).
+ * - Chép quan hệ "đã thấy" cho từng user hiện có.
+ * - Backfill giá lần thông báo gần nhất từ bảng notifications để phát hiện thay đổi giá.
+ * Idempotent: có cột user_id là bỏ qua.
+ */
+async function migrateSentItems(env: Env): Promise<void> {
+  const info = await env.DB.prepare("PRAGMA table_info('sent_items')").all<{ name: string }>();
+  const cols = (info.results ?? []).map((r) => r.name);
+  if (cols.length === 0 || cols.includes('user_id')) return;
+
+  await env.DB.batch([
+    env.DB.prepare('ALTER TABLE sent_items RENAME TO sent_items_legacy'),
+    env.DB.prepare(
+      `CREATE TABLE sent_items (
+        user_id INTEGER NOT NULL,
+        item_id INTEGER NOT NULL,
+        price REAL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, item_id)
+      )`,
+    ),
+    env.DB.prepare(
+      `INSERT INTO sent_items (user_id, item_id, price, created_at)
+       SELECT u.telegram_user_id, s.id, NULL, s.created_at
+       FROM sent_items_legacy s CROSS JOIN users u`,
+    ),
+    env.DB.prepare(
+      `UPDATE sent_items SET price = (
+         SELECT n.market_value FROM notifications n
+         WHERE n.user_id = sent_items.user_id AND n.item_id = sent_items.item_id
+         ORDER BY n.id DESC LIMIT 1
+       )`,
+    ),
+    env.DB.prepare('DROP TABLE sent_items_legacy'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_sent_item ON sent_items(item_id)'),
+  ]);
+}
 
 export async function initSchema(env: Env): Promise<void> {
   await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
+  // Index tạo SAU migration: bảng cũ (id, created_at) chưa có cột item_id.
+  await migrateSentItems(env);
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_sent_item ON sent_items(item_id)').run();
 }
 
 // ---------- meta ----------
@@ -69,62 +104,6 @@ export async function setMeta(env: Env, key: string, value: string): Promise<voi
   )
     .bind(key, value)
     .run();
-}
-
-// ---------- QR login ----------
-export interface LoginRequestRow {
-  token_hash: string;
-  status: 'pending' | 'confirmed' | 'consumed';
-  telegram_user_id: number | null;
-  username: string | null;
-  chat_id: number | null;
-  expires_at: number;
-}
-
-/** `tokenHash` = SHA-256 hex của token QR (chỉ lưu hash). */
-export async function createLoginRequest(env: Env, tokenHash: string, expiresAt: number): Promise<void> {
-  // Dọn token cũ để bảng không phình to.
-  await env.DB.prepare('DELETE FROM login_requests WHERE expires_at < ?').bind(Date.now()).run();
-  await env.DB.prepare('INSERT INTO login_requests (token_hash, status, expires_at) VALUES (?, ?, ?)')
-    .bind(tokenHash, 'pending', expiresAt)
-    .run();
-}
-
-export async function getLoginRequest(env: Env, tokenHash: string): Promise<LoginRequestRow | null> {
-  return (
-    (await env.DB.prepare(
-      'SELECT token_hash, status, telegram_user_id, username, chat_id, expires_at FROM login_requests WHERE token_hash = ?',
-    )
-      .bind(tokenHash)
-      .first<LoginRequestRow>()) ?? null
-  );
-}
-
-/** Bot nhận /start login_<token>: đánh dấu đã quét (chỉ khi còn hạn & chưa dùng). */
-export async function confirmLoginRequest(
-  env: Env,
-  tokenHash: string,
-  user: { telegram_user_id: number; username?: string | null; chat_id: number },
-): Promise<boolean> {
-  const res = await env.DB.prepare(
-    `UPDATE login_requests
-        SET status = 'confirmed', telegram_user_id = ?, username = ?, chat_id = ?
-      WHERE token_hash = ? AND status = 'pending' AND expires_at > ?`,
-  )
-    .bind(user.telegram_user_id, user.username ?? null, user.chat_id, tokenHash, Date.now())
-    .run();
-  return (res.meta?.changes ?? 0) > 0;
-}
-
-/** Đổi token QR đã xác nhận thành session (mỗi token chỉ dùng được 1 lần). */
-export async function consumeLoginRequest(env: Env, tokenHash: string): Promise<LoginRequestRow | null> {
-  const res = await env.DB.prepare(
-    `UPDATE login_requests SET status = 'consumed' WHERE token_hash = ? AND status = 'confirmed'`,
-  )
-    .bind(tokenHash)
-    .run();
-  if ((res.meta?.changes ?? 0) === 0) return null;
-  return getLoginRequest(env, tokenHash);
 }
 
 // ---------- users ----------
@@ -144,6 +123,20 @@ export async function getUser(env: Env, uid: number): Promise<UserRow | null> {
   return (
     (await env.DB.prepare('SELECT * FROM users WHERE telegram_user_id = ?').bind(uid).first<UserRow>()) ??
     null
+  );
+}
+
+/**
+ * Tìm user đã start bot theo username Telegram (không phân biệt hoa/thường).
+ * Chỉ trả user đã có chat_id — tức đã nhấn /start, có thể nhận thông báo.
+ */
+export async function findUserByUsername(env: Env, username: string): Promise<UserRow | null> {
+  return (
+    (await env.DB.prepare(
+      'SELECT * FROM users WHERE lower(username) = lower(?) AND chat_id > 0 LIMIT 1',
+    )
+      .bind(username)
+      .first<UserRow>()) ?? null
   );
 }
 
@@ -279,46 +272,89 @@ export async function listRecentNotifications(env: Env, uid: number, limit = 10)
   return res.results ?? [];
 }
 
-// ---------- sent_items (track các item đã thấy/gửi để không gửi trùng) ----------
+// ---------- sent_items (item đã thấy/gửi theo từng user + giá lần gửi) ----------
 
-/** Số dòng hiện có trong bảng sent_items (để phát hiện lần chạy baseline đầu tiên). */
-export async function countSent(env: Env): Promise<number> {
-  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM sent_items').first<{ n: number }>();
+export interface SentEntry {
+  user_id: number;
+  item_id: number;
+  price: number | null;
+}
+
+/** Map "userId:itemId" -> giá lần thông báo gần nhất (null = đã thấy nhưng chưa từng gửi). */
+export async function listSentPrices(env: Env): Promise<Map<string, number | null>> {
+  const res = await env.DB.prepare('SELECT user_id, item_id, price FROM sent_items').all<SentEntry>();
+  const map = new Map<string, number | null>();
+  for (const r of res.results ?? []) map.set(`${r.user_id}:${r.item_id}`, r.price);
+  return map;
+}
+
+/** Số item đã track của 1 user (0 = user mới, cần baseline). */
+export async function countSentForUser(env: Env, uid: number): Promise<number> {
+  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM sent_items WHERE user_id = ?')
+    .bind(uid)
+    .first<{ n: number }>();
   return row?.n ?? 0;
 }
 
-/** Toàn bộ id đã track (≈ số item đang trên market, vài nghìn). */
-export async function listSentIds(env: Env): Promise<Set<number>> {
-  const res = await env.DB.prepare('SELECT id FROM sent_items').all<{ id: number }>();
-  return new Set((res.results ?? []).map((r) => r.id));
-}
-
-/** Đánh dấu 1 item đã gửi (atomic, không race khi nhiều invocation ghi đồng thời). */
-export async function markSent(env: Env, id: number): Promise<void> {
-  await env.DB.prepare('INSERT OR IGNORE INTO sent_items (id, created_at) VALUES (?, ?)')
-    .bind(id, Date.now())
+/**
+ * Đánh dấu 1 item đã gửi cho user + lưu giá tại thời điểm gửi.
+ * Lần sau giá khác đi (và vẫn khớp filter) sẽ được thông báo lại.
+ */
+export async function markSent(env: Env, uid: number, itemId: number, price: number): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO sent_items (user_id, item_id, price, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, item_id) DO UPDATE SET price = excluded.price, created_at = excluded.created_at`,
+  )
+    .bind(uid, itemId, price, Date.now())
     .run();
 }
 
-/** Baseline lần chạy đầu: đánh dấu toàn bộ market là "đã thấy" (bảng đang rỗng). */
-export async function baselineSent(env: Env, ids: number[]): Promise<void> {
-  const now = Date.now();
-  const CHUNK = 45; // D1 giới hạn 100 tham số bound mỗi query -> 45 id × 2 = 90
+/** Ghi giá quan sát cho item đã thấy nhưng chưa có giá (không gửi thông báo). */
+export async function setSentPriceIfUnknown(
+  env: Env,
+  entries: { user_id: number; item_id: number; price: number }[],
+): Promise<void> {
+  const CHUNK = 40;
   const stmts: D1PreparedStatement[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
-    const placeholders = chunk.map(() => '(?, ?)').join(', ');
-    const args: number[] = [];
-    for (const id of chunk) args.push(id, now);
-    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO sent_items (id, created_at) VALUES ${placeholders}`).bind(...args));
+  for (let i = 0; i < entries.length; i += CHUNK) {
+    for (const e of entries.slice(i, i + CHUNK)) {
+      stmts.push(
+        env.DB.prepare(
+          'UPDATE sent_items SET price = ? WHERE user_id = ? AND item_id = ? AND price IS NULL',
+        ).bind(e.price, e.user_id, e.item_id),
+      );
+    }
   }
-  await env.DB.batch(stmts);
+  if (stmts.length > 0) await env.DB.batch(stmts);
+}
+
+/** Baseline cho user mới: đánh dấu toàn bộ market hiện tại là "đã thấy" (kèm giá hiện tại). */
+export async function baselineSent(
+  env: Env,
+  uid: number,
+  items: { id: number; price: number }[],
+): Promise<void> {
+  const now = Date.now();
+  const CHUNK = 30; // 30 dòng × 4 tham số = 120 — vẫn dưới giới hạn của D1
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < items.length; i += CHUNK) {
+    const chunk = items.slice(i, i + CHUNK);
+    const placeholders = chunk.map(() => '(?, ?, ?, ?)').join(', ');
+    const args: number[] = [];
+    for (const it of chunk) args.push(uid, it.id, it.price, now);
+    stmts.push(
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO sent_items (user_id, item_id, price, created_at) VALUES ${placeholders}`,
+      ).bind(...args),
+    );
+  }
+  if (stmts.length > 0) await env.DB.batch(stmts);
 }
 
 /**
- * Xoá khỏi bảng các id đã biến mất khỏi market (đã bán) để bảng không phình vô hạn.
- * Giữ nguyên mọi id còn trên market — kể cả id CHƯA gửi được (deferred/failed) để
- * lần chạy sau thử lại. Consumer đánh dấu id gửi thành công; các id đó luôn nằm
+ * Xoá khỏi bảng các item đã biến mất khỏi market (đã bán) để bảng không phình vô hạn.
+ * Giữ nguyên mọi item còn trên market — kể cả item CHƯA gửi được (deferred/failed) để
+ * lần chạy sau thử lại. Consumer đánh dấu item gửi thành công; các item đó luôn nằm
  * trong market hiện tại nên không bị xoá.
  */
 export async function pruneSent(env: Env, currentIds: number[]): Promise<void> {
@@ -327,7 +363,7 @@ export async function pruneSent(env: Env, currentIds: number[]): Promise<void> {
     return;
   }
   await env.DB.prepare(
-    'DELETE FROM sent_items WHERE id NOT IN (SELECT CAST(value AS INTEGER) FROM json_each(?))',
+    'DELETE FROM sent_items WHERE item_id NOT IN (SELECT CAST(value AS INTEGER) FROM json_each(?))',
   )
     .bind(JSON.stringify(currentIds))
     .run();

@@ -8,7 +8,7 @@ Stack: Cloudflare Workers + D1 + Telegram Bot. Kiến trúc chi tiết xem [`ARC
 
 ```
 backend/    Cloudflare Worker (API + cron + render card + Telegram)  → deploy Cloudflare
-frontend/   Next.js dashboard (login QR + quản lý filter + deals)   → deploy Vercel
+frontend/   Next.js dashboard (login username Telegram + quản lý filter + deals)   → deploy Vercel
 ```
 
 ## Yêu cầu
@@ -55,18 +55,17 @@ npm install
 ## Dùng thử
 
 - Mở bot, gõ `/start` — đăng ký để bot gửi được thông báo cho bạn.
-- **Bot chỉ gửi thông báo.** Mọi cài đặt (tạo filter, chọn tiền tệ, xem deal) đều ở **dashboard web** (đăng nhập bằng mã QR Telegram).
+- **Bot chỉ gửi thông báo.** Mọi cài đặt (tạo filter, chọn tiền tệ, xem deal) đều ở **dashboard web** (đăng nhập bằng username Telegram).
 - Tin thông báo kèm nút mở item: `https://csgoempire.com/item/<id>`.
 
 ## Dashboard web (Vercel)
 
-Dashboard nằm trong thư mục `frontend/` (Next.js), đăng nhập bằng **mã QR Telegram** (cùng `telegram_user_id` với bot):
+Dashboard nằm trong thư mục `frontend/` (Next.js), đăng nhập bằng **username Telegram** (cùng `telegram_user_id` với bot):
 
-1. Mở dashboard → worker tạo mã QR (link `https://t.me/<bot>?start=login_<token>`, hết hạn sau 3 phút).
-2. Quét mã bằng camera điện thoại → Telegram mở bot → nhấn **Start**.
-3. Bot xác nhận qua webhook → dashboard tự đăng nhập.
+1. Mở bot, nhấn `/start` một lần để bot lưu username + chat_id.
+2. Mở dashboard → nhập username Telegram → bấm **Đăng nhập**.
 
-Không cần nhập số điện thoại, không cần `/setdomain` trong BotFather.
+Không cần quét QR, không cần nhập số điện thoại, không cần `/setdomain` trong BotFather.
 
 ```bash
 cd frontend
@@ -83,9 +82,7 @@ Deploy lên Vercel: import repo → root directory = `frontend`, rồi set 2 env
 
 | Route | Mô tả |
 |---|---|
-| `POST /api/auth/qr/start` | Tạo mã QR login (link `t.me/<bot>?start=login_<token>`) |
-| `POST /api/auth/qr/status` | Poll trạng thái; khi bot xác nhận trả session `token` (chỉ 1 lần) |
-| `POST /api/auth/telegram` | (legacy) Xác thực Telegram Login Widget → trả `token` |
+| `POST /api/auth/login` | Đăng nhập bằng username Telegram (user đã `/start` bot) → trả session `token` |
 | `GET/PATCH /api/me` | Thông tin + cập nhật currency |
 | `GET/POST /api/filters` | List / tạo filter |
 | `PATCH/DELETE /api/filters/:id` | Sửa / xoá filter |

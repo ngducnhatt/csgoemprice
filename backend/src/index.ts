@@ -220,7 +220,7 @@ app.post('/internal/send', async (c) => {
         payload: b.payload,
       },
     ]);
-    await markSent(c.env, b.itemId);
+    await markSent(c.env, b.userId, b.itemId, b.marketValue);
   }
   return c.json({ ok });
 });

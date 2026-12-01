@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   api,
   getToken,
@@ -11,8 +11,6 @@ import {
   type FilterConditions,
   type User,
 } from '../lib/api';
-import { useTelegramQrLogin } from '../lib/useTelegramQrLogin';
-import TelegramQrLogin from '../components/TelegramQrLogin';
 import Sheet from '../components/Sheet';
 import { SegmentedControl, Switch } from '../components/controls';
 
@@ -366,16 +364,77 @@ function BrandMark({ big }: { big?: boolean }) {
 }
 
 function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; error?: string }) {
-  const qrLogin = useTelegramQrLogin(onLoggedIn);
+  const [username, setUsername] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const value = username.trim().replace(/^@+/, '');
+    if (!value || busy) return;
+    setBusy(true);
+    setLoginError('');
+    try {
+      const r = await api.login(value);
+      setToken(r.token);
+      await onLoggedIn();
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shownError = loginError || error;
+
   return (
-    <TelegramQrLogin
-      qrUrl={qrLogin.qrUrl}
-      status={qrLogin.status}
-      secondsLeft={qrLogin.secondsLeft}
-      error={qrLogin.error || error}
-      botUsername={qrLogin.botUsername}
-      onRefresh={qrLogin.refresh}
-    />
+    <div className="screen-center login-screen">
+      <BrandMark big />
+      <h1 className="screen-title">csgoprice</h1>
+      <p className="login-sub">Nhập username Telegram để vào dashboard.</p>
+
+      <form className="login-form" onSubmit={(e) => void submit(e)}>
+        <label className="sr-only" htmlFor="tg-username">
+          Username Telegram
+        </label>
+        <div className="login-input-row">
+          <span className="login-at" aria-hidden="true">
+            @
+          </span>
+          <input
+            id="tg-username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value.replace(/^@+/, ''))}
+            placeholder="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus
+            disabled={busy}
+          />
+        </div>
+        <button className="btn btn-accent btn-block" type="submit" disabled={busy || !username.trim()}>
+          {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+        </button>
+      </form>
+
+      {shownError && (
+        <p className="login-error" role="alert">
+          {shownError}
+        </p>
+      )}
+
+      {BOT_USERNAME && (
+        <p className="login-hint">
+          Chưa có tài khoản? Mở{' '}
+          <a href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">
+            @{BOT_USERNAME}
+          </a>{' '}
+          và nhấn <b>/start</b> trước.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -488,6 +547,26 @@ function describe(c: FilterConditions): string {
   if (c.priceMin != null || c.priceMax != null) parts.push(`giá ${c.priceMin ?? 0}-${c.priceMax ?? '∞'}`);
   if (c.categories?.length) parts.push(c.categories.join('/'));
   if (c.search) parts.push(`"${c.search}"`);
+  return parts.join(' · ');
+}
+
+function defaultFilterName(d: Draft, c: FilterConditions): string {
+  const parts: string[] = [];
+  const skin = d.search.trim();
+  if (skin) parts.push(skin);
+  else if (d.categories.length > 0) parts.push(d.categories.join('/'));
+  else parts.push('Mọi item');
+
+  if (c.exteriors?.length) parts.push(c.exteriors.join('/'));
+  if (c.floatMin != null || c.floatMax != null) parts.push(`float ${c.floatMin ?? 0}–${c.floatMax ?? 1}`);
+  if (c.stattrak === 'yes') parts.push('StatTrak');
+  if (c.stattrak === 'no') parts.push('không StatTrak');
+  if (c.hasStickers === 'yes') parts.push('có sticker');
+  if (c.hasStickers === 'no') parts.push('không sticker');
+  parts.push(`giảm ≥ ${c.discountPctMin}%`);
+  if (c.priceMin != null || c.priceMax != null) {
+    parts.push(`giá ${c.priceMin ?? 0}–${c.priceMax ?? '∞'} coin`);
+  }
   return parts.join(' · ');
 }
 
@@ -607,7 +686,7 @@ function FilterBuilder({
     };
     setSaving(true);
     try {
-      const payload = { name: d.name.trim() || `Giảm ≥ ${conditions.discountPctMin}%`, conditions };
+      const payload = { name: d.name.trim() || defaultFilterName(d, conditions), conditions };
       if (initial) await api.updateFilter(initial.id, payload);
       else await api.createFilter(payload);
       await onDone();

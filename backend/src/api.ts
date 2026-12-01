@@ -1,16 +1,12 @@
 import { Hono } from 'hono';
 import type { Currency, Env } from './types';
-import { randomToken, sessionSecret, sha256Hex, signSession, verifySession, verifyTelegramLogin } from './auth';
-import { getBotUsername } from './telegram';
+import { sessionSecret, signSession, verifySession } from './auth';
 import { convertCoins } from './currency';
 import { searchItemNames } from './csgoempire';
 import {
-  consumeLoginRequest,
   createFilter,
-  createLoginRequest,
   deleteFilter,
-  ensureUser,
-  getLoginRequest,
+  findUserByUsername,
   getMeta,
   getUser,
   listFiltersByUser,
@@ -22,9 +18,6 @@ import {
 type Ctx = { Bindings: Env; Variables: { uid: number } };
 
 const api = new Hono<Ctx>();
-
-/** QR login sống 3 phút, mỗi mã chỉ dùng 1 lần. */
-const QR_LOGIN_TTL_MS = 3 * 60 * 1000;
 
 api.use('/api/*', async (c, next) => {
   if (c.req.method === 'OPTIONS' || c.req.path.startsWith('/api/auth/')) {
@@ -39,56 +32,33 @@ api.use('/api/*', async (c, next) => {
   await next();
 });
 
-// Xác thực Telegram Login Widget -> cấp session token (giữ cho tương thích, dashboard mới dùng QR)
-api.post('/api/auth/telegram', async (c) => {
-  const body = await c.req.json<Record<string, string>>();
-  const res = await verifyTelegramLogin(body, c.env.TELEGRAM_BOT_TOKEN);
-  if (!res) return c.json({ error: 'invalid telegram auth' }, 401);
-  await ensureUser(c.env, res.uid, res.username);
-  const token = await signSession(res.uid, sessionSecret(c.env));
-  return c.json({ token });
-});
-
-// ---------- QR login ----------
-// 1) Dashboard xin mã -> nhận link t.me/<bot>?start=login_<token> để vẽ QR.
-api.post('/api/auth/qr/start', async (c) => {
-  const botUsername = await getBotUsername(c.env);
-  if (!botUsername) return c.json({ error: 'Không lấy được username của bot' }, 500);
-
-  const qrToken = randomToken(16);
-  const expiresAt = Date.now() + QR_LOGIN_TTL_MS;
-  await createLoginRequest(c.env, await sha256Hex(qrToken), expiresAt);
-
-  return c.json({
-    qrToken,
-    url: `https://t.me/${botUsername}?start=login_${qrToken}`,
-    expiresAt,
-    botUsername,
-  });
-});
-
-// 2) Dashboard poll: pending -> confirmed (kèm session token, chỉ trả 1 lần) | expired.
-api.post('/api/auth/qr/status', async (c) => {
-  const body = await c.req.json<{ token?: string }>().catch(() => ({ token: '' }));
-  const qrToken = (body.token ?? '').trim();
-  if (!/^[a-f0-9]{16,64}$/.test(qrToken)) return c.json({ status: 'expired' });
-
-  const tokenHash = await sha256Hex(qrToken);
-  const row = await getLoginRequest(c.env, tokenHash);
-  if (!row || row.status === 'consumed') return c.json({ status: 'expired' });
-  if (row.status === 'pending') {
-    return c.json({ status: row.expires_at <= Date.now() ? 'expired' : 'pending' });
+// Đăng nhập bằng username Telegram: chỉ chấp nhận tài khoản đã nhấn /start cho bot
+// (đã có chat_id) để bot chắc chắn gửi được thông báo.
+api.post('/api/auth/login', async (c) => {
+  const body = await c.req
+    .json<{ username?: string }>()
+    .catch(() => ({ username: '' }));
+  const raw = (body.username ?? '').trim().replace(/^@+/, '');
+  if (!raw) return c.json({ error: 'Nhập username Telegram của bạn' }, 400);
+  if (!/^[a-zA-Z0-9_]{3,32}$/.test(raw)) {
+    return c.json({ error: 'Username không hợp lệ (chỉ chữ, số, dấu _)' }, 400);
   }
 
-  const consumed = await consumeLoginRequest(c.env, tokenHash);
-  if (!consumed || consumed.telegram_user_id == null) return c.json({ status: 'expired' });
+  const user = await findUserByUsername(c.env, raw);
+  if (!user) {
+    return c.json(
+      {
+        error:
+          'Không tìm thấy tài khoản. Mở bot Telegram và nhấn /start trước, sau đó thử lại.',
+      },
+      404,
+    );
+  }
 
-  await ensureUser(c.env, consumed.telegram_user_id, consumed.username);
-  const token = await signSession(consumed.telegram_user_id, sessionSecret(c.env));
+  const token = await signSession(user.telegram_user_id, sessionSecret(c.env));
   return c.json({
-    status: 'confirmed',
     token,
-    user: { id: consumed.telegram_user_id, username: consumed.username },
+    user: { id: user.telegram_user_id, username: user.username },
   });
 });
 

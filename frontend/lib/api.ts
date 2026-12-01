@@ -43,19 +43,6 @@ export interface Deal {
 
 const WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || '';
 
-export interface QrLoginStart {
-  qrToken: string;
-  url: string;
-  expiresAt: number;
-  botUsername: string;
-}
-
-export interface QrLoginStatus {
-  status: 'pending' | 'confirmed' | 'expired';
-  token?: string;
-  user?: { id: number; username: string | null };
-}
-
 let token: string | null = null;
 if (typeof window !== 'undefined') {
   token = localStorage.getItem('csgoprice_token');
@@ -100,11 +87,10 @@ async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
 }
 
 export const api = {
-  loginTelegram: (user: Record<string, string>) =>
-    req<{ token: string }>('/api/auth/telegram', 'POST', user),
-  startQrLogin: () => req<QrLoginStart>('/api/auth/qr/start', 'POST'),
-  qrLoginStatus: (qrToken: string) =>
-    req<QrLoginStatus>('/api/auth/qr/status', 'POST', { token: qrToken }),
+  login: (username: string) =>
+    req<{ token: string; user: { id: number; username: string | null } }>('/api/auth/login', 'POST', {
+      username,
+    }),
   me: () => req<{ user: User }>('/api/me'),
   updateMe: (b: { currency?: Currency }) => req<{ user: User }>('/api/me', 'PATCH', b),
   filters: () => req<{ filters: Filter[] }>('/api/filters'),

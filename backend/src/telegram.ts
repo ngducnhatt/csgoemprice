@@ -1,6 +1,5 @@
 import type { Env } from './types';
-import { sha256Hex } from './auth';
-import { confirmLoginRequest, getMeta, initSchema, setMeta, upsertUser } from './store';
+import { initSchema, upsertUser } from './store';
 import { renderDealCard } from './card';
 
 const TG = 'https://api.telegram.org';
@@ -49,23 +48,6 @@ async function apiForm(env: Env, method: string, form: FormData): Promise<boolea
     return res.ok;
   } catch {
     return false;
-  }
-}
-
-/** Username bot (không có @) để tạo link t.me cho QR login. Cache trong bảng meta. */
-export async function getBotUsername(env: Env): Promise<string | null> {
-  if (env.TELEGRAM_BOT_USERNAME) return env.TELEGRAM_BOT_USERNAME;
-  const cached = await getMeta(env, 'bot_username');
-  if (cached) return cached;
-  try {
-    const res = await fetch(`${TG}/bot${env.TELEGRAM_BOT_TOKEN}/getMe`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { ok?: boolean; result?: { username?: string } };
-    const username = data.result?.username ?? null;
-    if (username) await setMeta(env, 'bot_username', username);
-    return username;
-  } catch {
-    return null;
   }
 }
 
@@ -189,7 +171,7 @@ export async function handleTelegramWebhook(env: Env, body: TgUpdate): Promise<v
   const msg = body.message;
   if (!msg) return;
 
-  // Chỉ xử lý chat riêng tư (không cho phép xác nhận QR từ group/kênh).
+  // Chỉ xử lý chat riêng tư.
   if (msg.chat.type && msg.chat.type !== 'private') return;
 
   const chatId = msg.chat.id;
@@ -198,35 +180,18 @@ export async function handleTelegramWebhook(env: Env, body: TgUpdate): Promise<v
   const text = (msg.text ?? '').trim();
   if (!text.startsWith('/')) return;
 
-  const [rawCmd, ...args] = text.split(/\s+/);
+  const [rawCmd] = text.split(/\s+/);
   const cmd = rawCmd.split('@')[0];
   switch (cmd) {
     case '/start': {
       await upsertUser(env, { telegram_user_id: uid, username, chat_id: chatId });
 
-      // QR login: link quét mã dạng https://t.me/<bot>?start=login_<token>
-      const payload = args[0] ?? '';
-      if (payload.startsWith('login_')) {
-        const tokenHash = await sha256Hex(payload.slice('login_'.length));
-        const ok = await confirmLoginRequest(env, tokenHash, {
-          telegram_user_id: uid,
-          username,
-          chat_id: chatId,
-        });
-        await sendMessage(
-          env,
-          chatId,
-          ok
-            ? `✅ Đăng nhập thành công${username ? ` với @${username}` : ''}!\nQuay lại trình duyệt — trang sẽ tự chuyển vào dashboard.`
-            : '⚠️ Mã QR không hợp lệ hoặc đã hết hạn.\nMở lại trang đăng nhập và quét mã mới.',
-        );
-        return;
-      }
-
       await sendMessage(
         env,
         chatId,
-        '👋 Bot này chỉ gửi thông báo deal. Để tạo filter, mở dashboard web và đăng nhập bằng mã QR.' +
+        '👋 Đã kết nối! Giờ bạn có thể đăng nhập dashboard bằng username Telegram' +
+          (username ? ` @${username}` : ' của bạn') +
+          '.' +
           (env.DASHBOARD_URL ? `\n\n🌐 ${env.DASHBOARD_URL}` : ''),
       );
       return;
@@ -235,7 +200,7 @@ export async function handleTelegramWebhook(env: Env, body: TgUpdate): Promise<v
       await sendMessage(
         env,
         chatId,
-        'Bot chỉ gửi thông báo khi có item rẻ hơn Recommended.\n\nCài đặt filter + tiền tệ tại dashboard web (đăng nhập bằng mã QR).' +
+        'Bot gửi thông báo khi có item rẻ hơn Recommended.\n\nĐăng nhập dashboard bằng username Telegram để tạo filter và chọn tiền tệ.' +
           (env.DASHBOARD_URL ? `\n\n${env.DASHBOARD_URL}` : ''),
       );
       return;
