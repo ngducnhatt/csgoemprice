@@ -55,6 +55,7 @@ api.post('/api/auth/login', async (c) => {
       {
         error:
           'Không tìm thấy tài khoản. Mở bot Telegram và nhấn /start trước, sau đó thử lại.',
+        code: 'not_started',
       },
       404,
     );

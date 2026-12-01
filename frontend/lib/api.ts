@@ -66,6 +66,17 @@ export function setToken(t: string | null): void {
   }
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(`${WORKER_URL}${path}`, {
     method,
@@ -77,17 +88,19 @@ async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
   });
   if (res.status === 401) {
     setToken(null);
-    throw new Error('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại.');
+    throw new ApiError('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại.', 401);
   }
   if (!res.ok) {
     let msg = `Lỗi ${res.status}`;
+    let code: string | undefined;
     try {
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; code?: string };
       if (data?.error) msg = data.error;
+      code = data?.code;
     } catch {
       // body không phải JSON — giữ message mặc định
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status, code);
   }
   return (await res.json()) as T;
 }

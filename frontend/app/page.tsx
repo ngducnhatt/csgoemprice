@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   api,
+  ApiError,
   getToken,
   setToken,
   type Currency,
@@ -438,25 +439,36 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [notStarted, setNotStarted] = useState(false);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const doLogin = async () => {
     const value = username.trim().replace(/^@+/, '');
     if (!value || busy) return;
     setBusy(true);
     setLoginError('');
+    setNotStarted(false);
     try {
       const r = await api.login(value);
       setToken(r.token);
       await onLoggedIn();
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
+      if (err instanceof ApiError && err.code === 'not_started') {
+        setNotStarted(true);
+      } else {
+        setLoginError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
+      }
     } finally {
       setBusy(false);
     }
   };
 
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void doLogin();
+  };
+
   const shownError = loginError || error;
+  const botUrl = BOT_USERNAME ? `https://t.me/${BOT_USERNAME}` : 'https://t.me';
 
   return (
     <div className="screen-center login-screen">
@@ -467,7 +479,7 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
         nhấn <b>/start</b> một lần.
       </p>
 
-      <form className="login-form" onSubmit={(e) => void submit(e)}>
+      <form className="login-form" onSubmit={submit}>
         <label className="sr-only" htmlFor="tg-username">
           Username Telegram
         </label>
@@ -478,7 +490,11 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
           <input
             id="tg-username"
             value={username}
-            onChange={(e) => setUsername(e.target.value.replace(/^@+/, ''))}
+            onChange={(e) => {
+              setUsername(e.target.value.replace(/^@+/, ''));
+              setNotStarted(false);
+              setLoginError('');
+            }}
             placeholder="username"
             autoComplete="username"
             autoCapitalize="none"
@@ -499,10 +515,43 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
         </p>
       )}
 
-      {BOT_USERNAME && (
+      {notStarted && (
+        <div className="login-guide" role="status">
+          <p className="login-guide-title">
+            Tài khoản <b>@{username.trim().replace(/^@+/, '')}</b> chưa mở bot lần nào.
+          </p>
+          <ol className="login-guide-steps">
+            <li>
+              Mở Telegram và vào{' '}
+              {BOT_USERNAME ? <b>@{BOT_USERNAME}</b> : 'bot của bạn'}.
+            </li>
+            <li>
+              Nhấn nút <b>Start</b> (hoặc gửi <b>/start</b>).
+            </li>
+            <li>
+              Quay lại đây và bấm <b>Kiểm tra lại</b>.
+            </li>
+          </ol>
+          <div className="login-guide-actions">
+            <a className="btn btn-accent btn-sm" href={botUrl} target="_blank" rel="noreferrer">
+              Mở {BOT_USERNAME ? `@${BOT_USERNAME}` : 'Telegram'}
+            </a>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void doLogin()}
+              disabled={busy}
+            >
+              {busy ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {BOT_USERNAME && !notStarted && (
         <p className="login-hint">
           Chưa dùng bot lần nào? Mở{' '}
-          <a href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">
+          <a href={botUrl} target="_blank" rel="noreferrer">
             @{BOT_USERNAME}
           </a>{' '}
           và nhấn <b>Start</b> (chỉ cần một lần). Nếu từng chặn bot, mở lại và nhấn Start để bật thông báo.
