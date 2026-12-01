@@ -109,9 +109,12 @@ export const api = {
   deleteDeal: (id: number) =>
     req<{ ok: boolean; telegramDeleted: boolean }>(`/api/notifications/${id}`, 'DELETE'),
   deleteAllDeals: () =>
-    req<{ ok: boolean; removed: number; telegramDeleted: number; telegramMissing: number }>(
-      '/api/notifications',
-      'DELETE',
-    ),
+    req<{
+      ok: boolean;
+      removed: number;
+      telegramDeleted: number;
+      telegramMissing: number;
+      noMessageId: number;
+    }>('/api/notifications', 'DELETE'),
   searchItems: (q: string) => req<{ items: string[] }>(`/api/items/search?q=${encodeURIComponent(q)}`),
 };

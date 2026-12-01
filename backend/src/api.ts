@@ -132,14 +132,14 @@ api.delete('/api/notifications', async (c) => {
 
   let telegramDeleted = 0;
   const chatId = user?.chat_id;
+  const messageIds = rows
+    .map((r) => r.message_id)
+    .filter((m): m is number => typeof m === 'number');
   if (chatId) {
-    const ids = rows
-      .map((r) => r.message_id)
-      .filter((m): m is number => typeof m === 'number');
     const WAVE = 10; // tránh rate-limit của Telegram
-    for (let i = 0; i < ids.length; i += WAVE) {
+    for (let i = 0; i < messageIds.length; i += WAVE) {
       const wave = await Promise.all(
-        ids.slice(i, i + WAVE).map((messageId) => deleteTelegramMessage(c.env, chatId, messageId)),
+        messageIds.slice(i, i + WAVE).map((messageId) => deleteTelegramMessage(c.env, chatId, messageId)),
       );
       telegramDeleted += wave.filter(Boolean).length;
     }
@@ -150,7 +150,10 @@ api.delete('/api/notifications', async (c) => {
     ok: true,
     removed,
     telegramDeleted,
-    telegramMissing: rows.length - telegramDeleted,
+    // Tin có message_id nhưng bot không xoá được (thường do cũ hơn 48h).
+    telegramMissing: messageIds.length - telegramDeleted,
+    // Thông báo cũ (trước khi lưu message_id): chỉ xoá được trên web.
+    noMessageId: rows.length - messageIds.length,
   });
 });
 

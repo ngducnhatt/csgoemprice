@@ -152,11 +152,14 @@ export default function Home() {
     try {
       const r = await api.deleteAllDeals();
       setDeals([]);
-      setNotice(
-        r.telegramMissing > 0
-          ? `Đã xoá ${r.removed} thông báo trên web và ${r.telegramDeleted} tin Telegram. ${r.telegramMissing} tin không xoá được vì cũ hơn 48h (giới hạn của Telegram).`
-          : `Đã xoá ${r.removed} thông báo và ${r.telegramDeleted} tin Telegram.`,
-      );
+      const parts = [`Đã xoá ${r.removed} thông báo trên web`, `${r.telegramDeleted} tin Telegram`];
+      if (r.telegramMissing > 0) {
+        parts.push(`${r.telegramMissing} tin cũ hơn 48h không xoá được trong chat`);
+      }
+      if (r.noMessageId > 0) {
+        parts.push(`${r.noMessageId} thông báo cũ không lưu liên kết tin nhắn`);
+      }
+      setNotice(`${parts.join(' · ')}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không xoá được thông báo');
     } finally {
