@@ -64,6 +64,7 @@ Dashboard nằm trong thư mục `frontend/` (Next.js), đăng nhập bằng **u
 
 1. Mở bot, nhấn `/start` một lần để bot lưu username + chat_id.
 2. Mở dashboard → nhập username Telegram → bấm **Đăng nhập**.
+3. Nếu chưa từng `/start`, dashboard chuyển sang trang `/connect` với nút mở Telegram (deep-link `?start=connect`) và nút **Kiểm tra lại** sau khi bạn nhấn Start.
 
 Không cần quét QR, không cần nhập số điện thoại, không cần `/setdomain` trong BotFather.
 
