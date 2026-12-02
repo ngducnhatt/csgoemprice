@@ -126,19 +126,6 @@ export default function Home() {
         setFilters([]);
     };
 
-    const changeCurrency = async (currency: Currency) => {
-        const prev = user;
-        setUser((u) => (u ? { ...u, currency } : u));
-        try {
-            const r = await api.updateMe({ currency });
-            setUser(r.user);
-            await load();
-        } catch (e) {
-            setUser(prev);
-            setError(e instanceof Error ? e.message : 'Lỗi');
-        }
-    };
-
     // Xếp hàng ghi theo từng filter: request cùng filter chạy tuần tự (trạng thái cuối
     // luôn khớp lần bấm cuối), filter khác nhau chạy song song. Lỗi -> đồng bộ lại từ server.
     const enqueueWrite = (ids: string[], job: () => Promise<unknown>) => {
@@ -162,6 +149,11 @@ export default function Home() {
             filtersRef.current.map((x) => (x.id === f.id ? { ...x, is_active: next } : x)),
         );
         enqueueWrite([f.id], () => api.updateFilter(f.id, { is_active: next }));
+    };
+
+    const changeCurrency = (currency: Currency) => {
+        setUser((u) => (u ? { ...u, currency } : u));
+        enqueueWrite(['currency'], () => api.updateMe({ currency }));
     };
 
     const removeFilter = (f: Filter) => {
@@ -421,7 +413,7 @@ export default function Home() {
                                 <SegmentedControl
                                     options={CURRENCIES}
                                     value={user?.currency ?? 'coin'}
-                                    onChange={(v) => void changeCurrency(v)}
+                                    onChange={changeCurrency}
                                 />
                                 <p>
                                     Áp dụng cho thông báo về sau. Thông báo đã

@@ -126,7 +126,12 @@ api.get('/api/me', async (c) => {
 
 api.patch('/api/me', async (c) => {
   const body = await c.req.json<{ currency?: Currency }>();
-  if (body.currency) await setUserCurrency(c.env, c.get('uid'), body.currency);
+  if (body.currency !== undefined) {
+    if (!(['coin', 'usd', 'eur', 'gbp'] as string[]).includes(body.currency)) {
+      return c.json({ error: 'Tiền tệ không hợp lệ' }, 400);
+    }
+    await setUserCurrency(c.env, c.get('uid'), body.currency);
+  }
   const user = await getUser(c.env, c.get('uid'));
   return c.json({ user });
 });
