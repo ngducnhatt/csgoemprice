@@ -1,6 +1,6 @@
-# AGENTS.md — CSGOEmpire API Integration Rules
+﻿# AGENTS.md â€” CSGOEmpire API Integration Rules
 
-## 1. PRIMARY AUTHORITY — OFFICIAL DOCUMENTATION
+## 1. PRIMARY AUTHORITY â€” OFFICIAL DOCUMENTATION
 
 For every task involving CSGOEmpire, its API, WebSocket, trading, inventory, market data, authentication, or related integrations, the official documentation is the single source of truth.
 
@@ -146,7 +146,7 @@ Never assume the global rate limit is the only applicable limit.
 
 For every CSGOEmpire-related task, follow this workflow:
 
-### Phase 1 — Documentation Research
+### Phase 1 â€” Documentation Research
 
 - Identify the relevant API functionality.
 - Read the official documentation.
@@ -155,7 +155,7 @@ For every CSGOEmpire-related task, follow this workflow:
 - Understand request and response schemas.
 - Record applicable rate limits.
 
-### Phase 2 — Project Inspection
+### Phase 2 â€” Project Inspection
 
 - Inspect the existing architecture.
 - Locate API clients and services.
@@ -164,7 +164,7 @@ For every CSGOEmpire-related task, follow this workflow:
 - Identify reusable components.
 - Check existing error-handling patterns.
 
-### Phase 3 — Implementation Planning
+### Phase 3 â€” Implementation Planning
 
 Before complex implementation, provide:
 
@@ -177,7 +177,7 @@ Before complex implementation, provide:
 - Error-handling strategy.
 - Files that will be modified.
 
-### Phase 4 — Implementation
+### Phase 4 â€” Implementation
 
 - Follow official API specifications.
 - Reuse existing project architecture.
@@ -187,7 +187,7 @@ Before complex implementation, provide:
 - Handle failures explicitly.
 - Avoid unnecessary dependencies.
 
-### Phase 5 — Verification
+### Phase 5 â€” Verification
 
 - Verify endpoint correctness.
 - Verify request parameters.
@@ -198,7 +198,7 @@ Before complex implementation, provide:
 - Run typecheck and lint.
 - Inspect the final Git diff.
 
-### Phase 6 — Documentation Maintenance
+### Phase 6 â€” Documentation Maintenance
 
 Update project documentation when API integrations change.
 
@@ -275,18 +275,18 @@ For important API integrations, document:
 | Official Source | Documentation URL |
 | Endpoint | Documented API
 
-## 12. AUTO BUILD & PUSH (BẮT BUỘC)
+## 12. AUTO BUILD & PUSH (Báº®T BUá»˜C)
 
-Sau mỗi thay đổi trong `backend/` hoặc `frontend/`, agent phải tự động:
+Sau má»—i thay Ä‘á»•i trong `backend/` hoáº·c `frontend/`, agent pháº£i tá»± Ä‘á»™ng:
 
-1. **Kiểm tra và build:**
-   - Backend: `npx tsc --noEmit` (trong `backend/`) phải thành công.
-   - Frontend: `npm run build` (trong `frontend/`) phải thành công.
-   - Nếu build hoặc typecheck lỗi thì sửa trước, không commit/push code lỗi.
-2. **Kiểm tra bảo mật trước khi commit:**
-   - Không commit `.env*`, `.dev.vars`, `wrangler.toml` có chứa secret, hay bất kỳ token/API key/CRON secret nào.
-   - Secret chỉ đặt qua `backend/.dev.vars` (local, đã gitignore) hoặc `wrangler secret put` (deploy).
-3. **Commit:** chỉ stage file liên quan, message theo kiểu `feat:` / `fix:` / `chore:`, nhất quán với lịch sử repo.
-4. **Push:** `git push origin main` lên `https://github.com/ngducnhatt/csgoprice.git`. Backend và frontend đi cùng một repo/commit khi cả hai thay đổi.
-5. Không `git push --force`, không viết lại lịch sử, và không xóa secret khỏi lịch sử nếu chưa có xác nhận rõ ràng của người dùng.
-6. Báo lại người dùng: commit hash, kết quả build/typecheck, và xác nhận push thành công.
+1. **Kiá»ƒm tra vÃ  build:**
+   - Backend: `npx tsc --noEmit` (trong `backend/`) pháº£i thÃ nh cÃ´ng.
+   - Frontend: `npm run build` (trong `frontend/`) pháº£i thÃ nh cÃ´ng.
+   - Náº¿u build hoáº·c typecheck lá»—i thÃ¬ sá»­a trÆ°á»›c, khÃ´ng commit/push code lá»—i.
+2. **Kiá»ƒm tra báº£o máº­t trÆ°á»›c khi commit:**
+   - KhÃ´ng commit `.env*`, `.dev.vars`, `wrangler.toml` cÃ³ chá»©a secret, hay báº¥t ká»³ token/API key/CRON secret nÃ o.
+   - Secret chá»‰ Ä‘áº·t qua `backend/.dev.vars` (local, Ä‘Ã£ gitignore) hoáº·c `wrangler secret put` (deploy).
+3. **Commit:** chá»‰ stage file liÃªn quan, message theo kiá»ƒu `feat:` / `fix:` / `chore:`, nháº¥t quÃ¡n vá»›i lá»‹ch sá»­ repo.
+4. **Push:** `git push origin main` lÃªn `https://github.com/ngducnhatt/csgoemprice.git`. Backend vÃ  frontend Ä‘i cÃ¹ng má»™t repo/commit khi cáº£ hai thay Ä‘á»•i.
+5. KhÃ´ng `git push --force`, khÃ´ng viáº¿t láº¡i lá»‹ch sá»­, vÃ  khÃ´ng xÃ³a secret khá»i lá»‹ch sá»­ náº¿u chÆ°a cÃ³ xÃ¡c nháº­n rÃµ rÃ ng cá»§a ngÆ°á»i dÃ¹ng.
+6. BÃ¡o láº¡i ngÆ°á»i dÃ¹ng: commit hash, káº¿t quáº£ build/typecheck, vÃ  xÃ¡c nháº­n push thÃ nh cÃ´ng.
