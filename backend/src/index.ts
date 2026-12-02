@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Currency, Env } from './types';
-import { handleCron, type SendPayload } from './cron';
+import { getRates, handleCron, type SendPayload } from './cron';
 import { handleTelegramWebhook, sendDeal, itemImageUrl } from './telegram';
 import { fetchTopDeals } from './csgoempire';
-import { fmt } from './currency';
+import { resolveCurrency } from './currency';
 import { initSchema, getMeta, setMeta, insertNotifications, markSent, setUserDelivery, clearUserDelivery } from './store';
 import { renderDealCard } from './card';
 import api from './api';
@@ -40,12 +40,14 @@ app.get('/debug/notify', async (c) => {
   try {
     const items = await fetchTopDeals(c.env, -5, 10);
     const top = items.slice(0, 3);
+    const rates = await getRates(c.env);
+    const currency = (c.req.query('currency') ?? 'coin') as Currency;
     for (const it of top) {
       await sendDeal(c.env, chatId, {
         itemId: it.id,
         marketName: it.market_name,
-        price: fmt(it.market_value, 'coin'),
-        recommended: fmt(it.suggested_price, 'coin'),
+        currency,
+        rates,
         discount: `${(-it.above_recommended_price).toFixed(1)}%`,
         filterLabel: 'TEST',
         iconUrl: itemImageUrl(it.icon_url),
@@ -193,11 +195,14 @@ app.post('/internal/send', async (c) => {
   if (c.req.header('x-cron-secret') !== c.env.CRON_SECRET) return c.json({ error: 'forbidden' }, 403);
   const b = (await c.req.json()) as SendPayload;
   if (!b.chatId || !b.itemId) return c.json({ error: 'invalid payload' }, 400);
+  // Tỷ giá & tiền tệ lấy lúc gửi -> caption và ảnh card luôn khớp với lựa chọn hiện tại.
+  const rates = await getRates(c.env);
+  const currency = resolveCurrency(b.currency, rates);
   const res = await sendDeal(c.env, b.chatId, {
     itemId: b.itemId,
     marketName: b.marketName,
-    price: b.price,
-    recommended: b.recommended,
+    currency,
+    rates,
     discount: b.discount,
     filterLabel: b.filterLabel,
     iconUrl: b.iconUrl,
@@ -216,7 +221,8 @@ app.post('/internal/send', async (c) => {
         market_value: b.marketValue,
         suggested_price: b.suggestedPrice,
         above_recommended_price: b.aboveRecommended,
-        currency: b.currency,
+        // Lưu tiền tệ thực đã dùng để hiển thị: thông báo cũ giữ nguyên đơn vị lúc gửi.
+        currency,
         payload: b.payload,
         message_id: res.messageId,
       },

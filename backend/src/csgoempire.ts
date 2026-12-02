@@ -1,4 +1,5 @@
 import type { CsgoItem, Env } from './types';
+import { getMeta, setMeta } from './store';
 
 const BASE = 'https://csgoempire.com/api/v2';
 const UA =
@@ -170,4 +171,31 @@ export interface ExchangeRates {
 /** Tỷ giá do chính CSGOEmpire quyết định (base EUR, có CSGOEMPIRE_COIN). */
 export async function fetchExchangeRates(env: Env): Promise<ExchangeRates> {
   return get<ExchangeRates>('/metadata/exchange-rates', env, {});
+}
+
+const RATES_KEY = 'exchange_rates';
+const RATES_UPDATED_KEY = 'exchange_rates_updated_at';
+
+/**
+ * Lấy tỷ giá MỚI NHẤT từ chính trang CSGOEmpire mỗi lần kiểm tra thông báo
+ * (không dùng cache lâu): fetch tươi, lưu lại vào D1, trả rates.
+ * Fetch lỗi (rate-limit/mạng) -> rơi về bản cache gần nhất để vẫn gửi được.
+ */
+export async function getFreshRates(env: Env): Promise<Record<string, number> | undefined> {
+  try {
+    const data = await fetchExchangeRates(env);
+    await setMeta(env, RATES_KEY, JSON.stringify(data));
+    await setMeta(env, RATES_UPDATED_KEY, new Date().toISOString());
+    return data.rates;
+  } catch (e) {
+    console.error('getFreshRates fetch failed, dùng cache cũ', e);
+    const raw = await getMeta(env, RATES_KEY);
+    if (!raw) return undefined;
+    try {
+      const parsed = JSON.parse(raw) as { rates?: Record<string, number> };
+      return parsed.rates;
+    } catch {
+      return undefined;
+    }
+  }
 }

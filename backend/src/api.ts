@@ -1,24 +1,19 @@
 import { Hono } from 'hono';
 import type { Currency, Env } from './types';
 import { sessionSecret, signSession, verifySession } from './auth';
-import { convertCoins } from './currency';
-import { searchItemNames } from './csgoempire';
+import { convertCoins, resolveCurrency } from './currency';
+import { searchItemNames, getFreshRates } from './csgoempire';
 import {
   createFilter,
-  deleteAllNotifications,
   deleteFilter,
-  deleteNotification,
   findUserByUsername,
-  getMeta,
-  getNotificationRef,
   getUser,
   listFiltersByUser,
-  listNotificationsForDelete,
   listRecentNotifications,
   setUserCurrency,
+  unlinkUser,
   updateFilter,
 } from './store';
-import { deleteTelegramMessage } from './telegram';
 
 type Ctx = { Bindings: Env; Variables: { uid: number } };
 
@@ -121,86 +116,34 @@ api.get('/api/items/search', async (c) => {  const q = (c.req.query('q') ?? '').
 });
 
 /**
- * Xoá toàn bộ thông báo của user: xoá tin Telegram (nếu bot còn xoá được — Telegram
- * giới hạn 48h) rồi xoá lịch sử trên web. Trả số tin đã xoá / không xoá được.
+ * Ngắt kết nối bot: bot không gửi thông báo cho user nữa và dashboard không đăng nhập
+ * được cho tới khi user nhấn /start lại. Filter và tiền tệ được giữ nguyên.
  */
-api.delete('/api/notifications', async (c) => {
-  const uid = c.get('uid');
-  const [user, rows] = await Promise.all([
-    getUser(c.env, uid),
-    listNotificationsForDelete(c.env, uid),
-  ]);
-
-  let telegramDeleted = 0;
-  const chatId = user?.chat_id;
-  const messageIds = rows
-    .map((r) => r.message_id)
-    .filter((m): m is number => typeof m === 'number');
-  if (chatId) {
-    const WAVE = 10; // tránh rate-limit của Telegram
-    for (let i = 0; i < messageIds.length; i += WAVE) {
-      const wave = await Promise.all(
-        messageIds.slice(i, i + WAVE).map((messageId) => deleteTelegramMessage(c.env, chatId, messageId)),
-      );
-      telegramDeleted += wave.filter(Boolean).length;
-    }
-  }
-
-  const removed = await deleteAllNotifications(c.env, uid);
-  return c.json({
-    ok: true,
-    removed,
-    telegramDeleted,
-    // Tin có message_id nhưng bot không xoá được (thường do cũ hơn 48h).
-    telegramMissing: messageIds.length - telegramDeleted,
-    // Thông báo cũ (trước khi lưu message_id): chỉ xoá được trên web.
-    noMessageId: rows.length - messageIds.length,
-  });
-});
-
-/** Xoá 1 thông báo: xoá tin Telegram tương ứng (nếu có) rồi xoá bản ghi web. */
-api.delete('/api/notifications/:id', async (c) => {
-  const id = parseInt(c.req.param('id'), 10);
-  if (!Number.isFinite(id)) return c.json({ error: 'invalid id' }, 400);
-  const uid = c.get('uid');
-  const row = await getNotificationRef(c.env, uid, id);
-  if (!row) return c.json({ error: 'not found' }, 404);
-
-  const user = await getUser(c.env, uid);
-  let telegramDeleted = false;
-  if (user?.chat_id && typeof row.message_id === 'number') {
-    telegramDeleted = await deleteTelegramMessage(c.env, user.chat_id, row.message_id);
-  }
-  await deleteNotification(c.env, uid, id);
-  return c.json({ ok: true, telegramDeleted });
+api.post('/api/unlink', async (c) => {
+  await unlinkUser(c.env, c.get('uid'));
+  return c.json({ ok: true });
 });
 
 api.get('/api/deals', async (c) => {
   const limit = Math.min(parseInt(c.req.query('limit') ?? '50', 10) || 50, 200);
   const uid = c.get('uid');
-  const [user, deals, rawRates] = await Promise.all([
-    getUser(c.env, uid),
+  // Tỷ giá lấy tươi từ CSGOEmpire ngay khi xem lịch sử (fallback cache nếu lỗi).
+  const [deals, rates] = await Promise.all([
     listRecentNotifications(c.env, uid, limit),
-    getMeta(c.env, 'exchange_rates'),
+    getFreshRates(c.env),
   ]);
-  let rates: Record<string, number> | undefined;
-  try {
-    rates = ((rawRates ? JSON.parse(rawRates) : undefined) as { rates?: Record<string, number> })?.rates;
-  } catch {
-    rates = undefined;
-  }
-  const cur: Currency = user?.currency ?? 'coin';
   const round2 = (n: number): number => Math.round(n * 100) / 100;
-  // Giá lưu trong notifications là coin (đơn vị gốc, không phụ thuộc tiền tệ).
-  // Quy đổi theo lựa chọn HIỆN TẠI của user + trả kèm `currency` hiện tại để
-  // dashboard chỉ việc hiển thị ký hiệu đúng — đổi tiền tệ trên web là mọi
-  // thông báo cũ tự hiển thị lại theo đơn vị mới.
-  const mapped = deals.map((d) => ({
-    ...d,
-    currency: cur,
-    market_value: round2(convertCoins(Number(d.market_value), cur, rates)),
-    suggested_price: round2(convertCoins(Number(d.suggested_price), cur, rates)),
-  }));
+  // Giá lưu trong notifications là coin. Mỗi thông báo quy đổi theo tiền tệ ĐÃ DÙNG
+  // lúc gửi (cột currency), nên đổi tiền tệ chỉ áp dụng cho thông báo về sau.
+  const mapped = deals.map((d) => {
+    const cur: Currency = (d.currency as Currency) ?? 'coin';
+    return {
+      ...d,
+      currency: resolveCurrency(cur, rates),
+      market_value: round2(convertCoins(Number(d.market_value), cur, rates)),
+      suggested_price: round2(convertCoins(Number(d.suggested_price), cur, rates)),
+    };
+  });
   return c.json({ deals: mapped });
 });
 

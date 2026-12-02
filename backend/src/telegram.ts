@@ -1,6 +1,7 @@
-import type { Env } from './types';
+import type { Currency, Env } from './types';
 import { initSchema, upsertUser } from './store';
 import { renderDealCard } from './card';
+import { fmt, resolveCurrency } from './currency';
 
 const TG = 'https://api.telegram.org';
 const STEAM_CDN = 'https://community.cloudflare.steamstatic.com/economy/image/';
@@ -103,20 +104,10 @@ export async function sendMessage(env: Env, chatId: number, text: string): Promi
   return (await api(env, 'sendMessage', { chat_id: chatId, text })).ok;
 }
 
-/** Xoá tin nhắn bot đã gửi. Telegram chỉ cho xoá tin < 48h; tin cũ hơn sẽ trả lỗi. */
-export async function deleteTelegramMessage(
-  env: Env,
-  chatId: number,
-  messageId: number,
-): Promise<boolean> {
-  const r = await api(env, 'deleteMessage', { chat_id: chatId, message_id: messageId });
-  return r.ok;
-}
-
 /** Gửi thông báo deal: ảnh card + caption, kèm link item chi tiết: https://csgoempire.com/item/{id} */
 export interface SendDealResult {
   ok: boolean;
-  /** message_id của tin Telegram (để xoá khi user xoá thông báo). */
+  /** message_id của tin Telegram (lưu để tham chiếu). */
   messageId: number | null;
   error?: string;
   /** true = user chặn bot / chưa start / tài khoản bị khoá (retry vô ích ngay). */
@@ -129,22 +120,25 @@ export async function sendDeal(
   opts: {
     itemId: number;
     marketName: string;
-    price: string;
-    recommended: string;
+    /** Tiền tệ user chọn lúc gửi. Caption và ảnh card dùng chung tiền tệ này. */
+    currency: Currency;
+    /** Tỷ giá (cùng nguồn với cron) để đổi coin -> tiền tệ. */
+    rates?: Record<string, number>;
     discount: string;
     filterLabel: string;
     iconUrl?: string;
-    /** Số liệu thô (coin) để render card ảnh giống card trên CSGOEmpire. */
-    marketValue?: number;
-    suggestedPrice?: number;
-    aboveRecommended?: number;
+    /** Số liệu thô (coin) — mọi giá hiển thị đều tính từ đây. */
+    marketValue: number;
+    suggestedPrice: number;
+    aboveRecommended: number;
     wear?: number | null;
   },
 ): Promise<SendDealResult> {
+  const cur = resolveCurrency(opts.currency, opts.rates);
   const text = [
     `${opts.marketName}`,
-    `💰 Giá: ${opts.price}`,
-    `📊 Giá đề xuất: ${opts.recommended}`,
+    `💰 Giá: ${fmt(opts.marketValue, cur, opts.rates)}`,
+    `📊 Giá đề xuất: ${fmt(opts.suggestedPrice, cur, opts.rates)}`,
     `📉 Giảm: ${opts.discount}`,
     `🔎 Filter: ${opts.filterLabel}`,
   ].join('\n');
@@ -155,12 +149,7 @@ export async function sendDeal(
   };
 
   // 1) Card ảnh giống hệt card trên CSGOEmpire (render server-side bằng resvg).
-  if (
-    opts.iconUrl &&
-    typeof opts.marketValue === 'number' &&
-    typeof opts.suggestedPrice === 'number' &&
-    typeof opts.aboveRecommended === 'number'
-  ) {
+  if (opts.iconUrl) {
     try {
       const res = await fetch(opts.iconUrl, {
         headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -175,6 +164,8 @@ export async function sendDeal(
           aboveRecommended: opts.aboveRecommended,
           wear: opts.wear,
           iconImage: icon,
+          currency: cur,
+          rates: opts.rates,
         });
         console.log(`sendDeal: renderDealCard took ${(performance.now() - rt0).toFixed(1)}ms (icon ${icon.length}B)`);
         const form = new FormData();

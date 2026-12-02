@@ -87,16 +87,16 @@ Deploy lên Vercel: import repo → root directory = `frontend`, rồi set 2 env
 | `GET/PATCH /api/me` | Thông tin + cập nhật currency |
 | `GET/POST /api/filters` | List / tạo filter |
 | `PATCH/DELETE /api/filters/:id` | Sửa / xoá filter |
-| `GET /api/deals` | Lịch sử deal (kèm `message_id` để xoá tin Telegram) |
-| `DELETE /api/notifications/:id` | Xoá 1 thông báo + tin Telegram tương ứng (nếu còn xoá được) |
-| `DELETE /api/notifications` | Xoá toàn bộ thông báo + tin Telegram |
+| `GET /api/deals` | Lịch sử deal (quy đổi theo tiền tệ đã dùng lúc gửi) |
+| `POST /api/unlink` | Ngắt kết nối bot: dừng thông báo, cần `/start` lại để đăng nhập |
 
 Tất cả (trừ `/api/auth/*`) cần header `Authorization: Bearer <token>`.
 
 ## Lưu ý
 
 - **Bắt buộc `/start` một lần**: Telegram không cho bot nhắn tin cho người chưa mở bot, nên nhập username chỉ đăng nhập được khi tài khoản đã `/start`. Nếu bot bị chặn, dashboard hiện cảnh báo; mở bot nhấn Start để bật lại.
-- **Xoá tin Telegram chỉ hiệu lực với tin < 48h** (giới hạn Bot API). Tin cũ hơn vẫn bị xoá khỏi web nhưng không xoá được trong khung chat.
+- **Tiền tệ chỉ áp dụng cho thông báo về sau.** Caption và ảnh card dùng cùng một tiền tệ tại thời điểm gửi; thông báo cũ giữ nguyên đơn vị lúc gửi.
+- **Ngắt kết nối bot** (tab Cài đặt) bỏ chat_id, dừng thông báo và xoá trạng thái "đã thấy". Filter và tiền tệ được giữ lại; `/start` lại để kết nối tiếp.
 - **Lần chạy cron đầu tiên là "baseline"** (ghi nhận các item hiện có, không gửi thông báo) để tránh bùng nổ tin nhắn. Từ lần sau mới báo item **mới**.
 - Tần suất poll mặc định mỗi **3 phút** (sửa `crons` trong `wrangler.toml`).
 - Tỷ giá coin→USD/EUR/GBP lấy từ chính CSGOEmpire (`/api/v2/metadata/exchange-rates`), refresh mỗi 24h.

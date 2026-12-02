@@ -14,13 +14,15 @@
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
 import wasm from '@resvg/resvg-wasm/index_bg.wasm';
 import { FONT_B64, ICONS } from './card-assets';
+import { convertCoins, currencySymbol, resolveCurrency } from './currency';
+import type { Currency } from './types';
 
 const W = 1568;
 const H = 672;
 
 export interface DealCardData {
   marketName: string;
-  /** Giá hiện tại (coin) — hiển thị cùng icon coin. */
+  /** Giá hiện tại (coin) — hiển thị theo `currency`. */
   marketValue: number;
   /** Giá recommended (coin). */
   suggestedPrice: number;
@@ -30,6 +32,10 @@ export interface DealCardData {
   wear?: number | null;
   /** Ảnh item (PNG bytes từ Steam CDN). */
   iconImage: Uint8Array;
+  /** Tiền tệ hiển thị (mặc định coin). Coin dùng icon coin; USD/EUR/GBP dùng ký hiệu. */
+  currency?: Currency;
+  /** Tỷ giá CSGOEmpire để đổi coin -> tiền tệ. */
+  rates?: Record<string, number>;
 }
 
 /* ---------- font buffers (cache, decode 1 lần) ---------- */
@@ -57,7 +63,7 @@ function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function fmtCoin(n: number): string {
+function fmtAmount(n: number): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -139,15 +145,21 @@ function buildSvg(d: DealCardData, t: CardTuning = {}): string {
     typeof d.wear === 'number' && isFinite(d.wear) ? Math.min(1, Math.max(0, d.wear)) : null;
 
   const itemData = toDataUrl(d.iconImage, 'image/png');
-  const coin = toDataUrl(b64ToBytes(ICONS.COIN.b64), 'image/png');
-  const stack = toDataUrl(b64ToBytes(ICONS.STACK.b64), 'image/png');
   const cam = toDataUrl(b64ToBytes(ICONS.BTN_CAMERA.b64), 'image/png');
   const view3d = toDataUrl(b64ToBytes(ICONS.BTN_3D.b64), 'image/png');
   const buyBtn = toDataUrl(b64ToBytes(ICONS.BUY_BTN.b64), 'image/png');
 
+  // Tiền tệ hiển thị: cùng logic với caption Telegram (thiếu tỷ giá -> coin).
+  const cur = resolveCurrency(d.currency ?? 'coin', d.rates);
+  const symbol = currencySymbol(cur);
+  const conv = (coins: number) => convertCoins(coins, cur, d.rates);
+  // Coin giữ icon coin/stack như site; tiền tệ khác thay icon bằng ký hiệu cùng vị trí.
+  const coin = symbol ? null : toDataUrl(b64ToBytes(ICONS.COIN.b64), 'image/png');
+  const stack = symbol ? null : toDataUrl(b64ToBytes(ICONS.STACK.b64), 'image/png');
+
   const chipText = `${d.aboveRecommended.toFixed(2)}%`;
-  const priceText = fmtCoin(d.marketValue);
-  const recText = fmtCoin(d.suggestedPrice);
+  const priceText = fmtAmount(conv(d.marketValue));
+  const recText = fmtAmount(conv(d.suggestedPrice));
 
   const floatFam = t.floatFamily ?? 'FlamaReg';
   const floatSize = t.floatSize ?? 22.4;
@@ -198,13 +210,17 @@ ${floatParts}
 <g>
   <rect x="957" y="91" width="540" height="262" rx="8" fill="#1D1E25"/>
   <text x="1008.5" y="169" font-family="${labelFam}" font-size="${labelSize}"${labelLs} fill="#9293A4">Price</text>
-  <image x="1228" y="146" width="28" height="27" href="${coin}"/>
-  <text x="1261" y="170" font-family="FlamaSemi" font-size="${priceValueSize}" fill="#DCDCDC">${esc(priceText)}</text>
+  ${symbol
+    ? `<text x="1228" y="170" font-family="FlamaSemi" font-size="${priceValueSize}" fill="#DCDCDC">${esc(symbol + priceText)}</text>`
+    : `<image x="1228" y="146" width="28" height="27" href="${coin}"/>
+  <text x="1261" y="170" font-family="FlamaSemi" font-size="${priceValueSize}" fill="#DCDCDC">${esc(priceText)}</text>`}
   <rect x="1368" y="144" width="77.5" height="30.5" rx="5" fill="#232E2B"/>
   <text x="1378" y="167" font-family="FlamaReg" font-size="${chipSize}" fill="#56BC5B">${esc(chipText)}</text>
   <text x="1008.5" y="208" font-family="${labelFam}" font-size="${recLabelSize}"${recLabelLs} fill="#9293A4">Recommended price</text>
-  <image x="1332" y="186" width="23" height="25" href="${stack}"/>
-  <text x="1362.5" y="207" font-family="${recValueFam}" font-size="${recValueSize}" fill="#9293A4">${esc(recText)}</text>
+  ${symbol
+    ? `<text x="1332" y="207" font-family="${recValueFam}" font-size="${recValueSize}" fill="#9293A4">${esc(symbol + recText)}</text>`
+    : `<image x="1332" y="186" width="23" height="25" href="${stack}"/>
+  <text x="1362.5" y="207" font-family="${recValueFam}" font-size="${recValueSize}" fill="#9293A4">${esc(recText)}</text>`}
   <image x="1007" y="241" width="441" height="63" href="${buyBtn}"/>
 </g>
 <image x="62" y="533" width="64" height="64" href="${cam}"/>

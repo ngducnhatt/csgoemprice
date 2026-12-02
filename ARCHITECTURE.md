@@ -171,7 +171,9 @@ GET https://csgoempire.com/api/v2/metadata/exchange-rates
   amount_target = amount_coin / rates.CSGOEMPIRE_COIN * rates[target]
   ```
   Hiện tại: **1 coin ≈ $0.614 / €0.560 / £0.469**.
-- Caching: fetch `exchange-rates` 1 lần/ngày bằng cron, lưu vào D1 `fx_rates` (dùng trường `lastUpdate` để biết khi nào cần refresh).
+- Tỷ giá được lấy **tươi từ chính CSGOEmpire mỗi lần kiểm tra thông báo**: cron fetch
+  `exchange-rates` trước mỗi vòng gửi (3 phút) và dashboard cũng fetch lại khi xem lịch sử.
+  Bản gần nhất lưu vào D1 `meta` làm fallback khi fetch lỗi (rate-limit/mạng).
 - Mỗi user chọn `currency` (coin/usd/eur/gbp) qua `/settings` hoặc dashboard. **Không cần API FX bên ngoài.**
 
 ---
@@ -273,8 +275,7 @@ Quy tắc khớp (`matchItem`):
 | `/api/filters` | GET/POST | List / tạo filter |
 | `/api/filters/:id` | PATCH/DELETE | Sửa / xoá / bật-tắt |
 | `/api/deals` | GET | Deals hiện tại / lịch sử (kèm `message_id`) |
-| `/api/notifications` | DELETE | Xoá toàn bộ thông báo + tin Telegram (tin < 48h) |
-| `/api/notifications/:id` | DELETE | Xoá 1 thông báo + tin Telegram tương ứng |
+| `/api/unlink` | POST | Ngắt kết nối bot (bỏ chat_id, tắt thông báo, giữ filter/tiền tệ) |
 
 ### `wrangler.toml`
 ```toml
@@ -324,7 +325,7 @@ DASHBOARD_URL = "https://<app>.vercel.app"
 - Next.js (App Router) + TypeScript. Đăng nhập bằng **username Telegram** (không dùng QR/Login Widget).
   1. Người dùng nhấn `/start` cho bot → webhook lưu username + chat_id vào D1.
   2. Dashboard gọi `POST /api/auth/login` với username → tìm user đã có chat_id → cấp session token HMAC (7 ngày).
-- Trang: `/` (quản lý filter + chọn currency + dọn tin nhắn Telegram), `/connect` (hướng dẫn mở bot khi chưa `/start`).
+- Trang: `/` (quản lý filter + chọn currency + ngắt kết nối bot), `/connect` (hướng dẫn mở bot khi chưa `/start`).
 - Không query D1 trực tiếp; mọi thứ qua Worker `/api/*`.
 
 ---

@@ -202,6 +202,20 @@ export async function setUserCurrency(env: Env, uid: number, currency: Currency)
   await env.DB.prepare('UPDATE users SET currency = ? WHERE telegram_user_id = ?').bind(currency, uid).run();
 }
 
+/**
+ * Ngắt kết nối bot: bỏ chat_id và tắt nhận thông báo. Đồng thời xoá trạng thái "đã thấy"
+ * để lần /start sau chụp baseline lại, không dồn thông báo cho các item xuất hiện khi
+ * đã ngắt. Filter, tiền tệ và lịch sử thông báo trên web được giữ nguyên.
+ */
+export async function unlinkUser(env: Env, uid: number): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE users SET chat_id = 0, is_active = 0, delivery_error = NULL, delivery_checked_at = NULL WHERE telegram_user_id = ?',
+    ).bind(uid),
+    env.DB.prepare('DELETE FROM sent_items WHERE user_id = ?').bind(uid),
+  ]);
+}
+
 /** Tạo user từ web (chưa có chat_id). Giữ chat_id cũ nếu user đã từng /start bot. */
 export async function ensureUser(env: Env, uid: number, username?: string | null): Promise<void> {
   await env.DB.prepare(
@@ -290,7 +304,7 @@ export interface NotificationRow {
   above_recommended_price: number;
   currency: Currency;
   payload: string;
-  /** message_id của tin nhắn Telegram (để xoá tin khi xoá thông báo). */
+  /** message_id của tin nhắn Telegram đã gửi (lưu để tham chiếu). */
   message_id?: number | null;
 }
 
@@ -326,41 +340,6 @@ export async function listRecentNotifications(env: Env, uid: number, limit = 10)
     .bind(uid, limit)
     .all();
   return res.results ?? [];
-}
-
-export interface NotificationRef {
-  id: number;
-  message_id: number | null;
-}
-
-/** Thông báo của user kèm message_id Telegram (để xoá tin khi xoá hàng loạt). */
-export async function listNotificationsForDelete(env: Env, uid: number): Promise<NotificationRef[]> {
-  const res = await env.DB.prepare(
-    'SELECT id, message_id FROM notifications WHERE user_id = ?',
-  )
-    .bind(uid)
-    .all<NotificationRef>();
-  return res.results ?? [];
-}
-
-export async function getNotificationRef(env: Env, uid: number, id: number): Promise<NotificationRef | null> {
-  return (
-    (await env.DB.prepare('SELECT id, message_id FROM notifications WHERE id = ? AND user_id = ?')
-      .bind(id, uid)
-      .first<NotificationRef>()) ?? null
-  );
-}
-
-export async function deleteNotification(env: Env, uid: number, id: number): Promise<boolean> {
-  const res = await env.DB.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?')
-    .bind(id, uid)
-    .run();
-  return (res.meta?.changes ?? 0) > 0;
-}
-
-export async function deleteAllNotifications(env: Env, uid: number): Promise<number> {
-  const res = await env.DB.prepare('DELETE FROM notifications WHERE user_id = ?').bind(uid).run();
-  return res.meta?.changes ?? 0;
 }
 
 // ---------- sent_items (item đã thấy/gửi theo từng user + giá lần gửi) ----------

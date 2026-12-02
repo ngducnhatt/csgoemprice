@@ -1,6 +1,5 @@
 import type { CsgoItem, Currency, Env, FilterRow, UserRow } from './types';
-import { fetchDeals, fetchExchangeRates } from './csgoempire';
-import { fmt } from './currency';
+import { fetchDeals, getFreshRates } from './csgoempire';
 import { filterLabel, matchItem } from './matcher';
 import {
   baselineSent,
@@ -10,16 +9,14 @@ import {
   listActiveUsers,
   listSentPrices,
   pruneSent,
-  setMeta,
   setSentPriceIfUnknown,
 } from './store';
 import { itemImageUrl } from './telegram';
 
 const RATES_KEY = 'exchange_rates';
-const RATES_UPDATED_KEY = 'exchange_rates_updated_at';
-const RATES_TTL_MS = 24 * 60 * 60 * 1000; // refresh tỷ giá mỗi 24h
 
-async function getRates(env: Env): Promise<Record<string, number> | undefined> {
+/** Tỷ giá CSGOEmpire đã cache trong D1 (cron làm tươi mỗi lần chạy trước khi gửi). */
+export async function getRates(env: Env): Promise<Record<string, number> | undefined> {
   const raw = await getMeta(env, RATES_KEY);
   if (!raw) return undefined;
   try {
@@ -30,26 +27,11 @@ async function getRates(env: Env): Promise<Record<string, number> | undefined> {
   }
 }
 
-async function refreshRatesIfStale(env: Env): Promise<void> {
-  const updatedAt = await getMeta(env, RATES_UPDATED_KEY);
-  const updatedMs = updatedAt ? Date.parse(updatedAt) : 0;
-  if (updatedMs && Date.now() - updatedMs < RATES_TTL_MS) return;
-  try {
-    const data = await fetchExchangeRates(env);
-    await setMeta(env, RATES_KEY, JSON.stringify(data));
-    await setMeta(env, RATES_UPDATED_KEY, new Date().toISOString());
-  } catch (e) {
-    console.error('refreshRates failed', e);
-  }
-}
-
 /** Payload gửi cho /internal/send — mỗi card chạy trong 1 invocation riêng. */
 export interface SendPayload {
   chatId: number;
   itemId: number;
   marketName: string;
-  price: string;
-  recommended: string;
   discount: string;
   filterLabel: string;
   iconUrl?: string;
@@ -70,7 +52,8 @@ export interface SendPayload {
  * động từ scheduled context — từ fetch context bị guard 1042 chặn).
  */
 export async function handleCron(env: Env): Promise<SendPayload[]> {
-  await refreshRatesIfStale(env);
+  // Tỷ giá lấy tươi từ chính CSGOEmpire mỗi lần kiểm tra (fallback cache cũ nếu lỗi).
+  await getFreshRates(env);
 
   const filters = await listActiveFilters(env);
   if (filters.length === 0) return [];
@@ -135,8 +118,6 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
     return [];
   }
 
-  const rates = await getRates(env);
-
   // Ứng viên gửi: item chưa từng gửi cho user, HOẶC giá đã thay đổi so với lần gửi
   // gần nhất (và vẫn khớp filter) -> cho thông báo lại.
   const matches: { user: UserRow; filter: FilterRow; item: CsgoItem }[] = [];
@@ -184,8 +165,6 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
     chatId: m.user.chat_id,
     itemId: m.item.id,
     marketName: m.item.market_name,
-    price: fmt(m.item.market_value, m.user.currency, rates),
-    recommended: fmt(m.item.suggested_price, m.user.currency, rates),
     discount: `${(-m.item.above_recommended_price).toFixed(1)}%`,
     filterLabel: filterLabel(m.filter.conditions),
     iconUrl: itemImageUrl(m.item.icon_url),

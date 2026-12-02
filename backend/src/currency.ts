@@ -1,21 +1,30 @@
 import type { Currency } from './types';
 
-const SYMBOL: Record<string, string> = { usd: '$', eur: '€', gbp: '£' };
+const COIN_RATE_KEY = 'CSGOEMPIRE_COIN';
+const SYMBOL: Record<Exclude<Currency, 'coin'>, string> = { usd: '$', eur: '€', gbp: '£' };
+
+/**
+ * Tiền tệ thực sự dùng để hiển thị. Thiếu tỷ giá (cache chưa có / fetch lỗi) thì rơi về
+ * coin — để caption Telegram và ảnh card luôn cùng đơn vị.
+ */
+export function resolveCurrency(target: Currency, rates: Record<string, number> | undefined): Currency {
+  if (target === 'coin') return 'coin';
+  return rates?.[COIN_RATE_KEY] && rates[target.toUpperCase()] ? target : 'coin';
+}
+
+/** Ký hiệu hiển thị cạnh số tiền; null = coin (dùng icon coin). */
+export function currencySymbol(target: Currency): string | null {
+  return target === 'coin' ? null : SYMBOL[target];
+}
 
 /**
  * Đổi coin -> tiền tệ đích theo đúng công thức của CSGOEmpire:
  *   amount_target = amount_coin / rates.CSGOEMPIRE_COIN * rates[target]
  */
-export function convertCoins(
-  coins: number,
-  target: Currency,
-  rates: Record<string, number> | undefined,
-): number {
-  if (target === 'coin' || !rates) return coins;
-  const coinRate = rates['CSGOEMPIRE_COIN'];
-  const targetRate = rates[target.toUpperCase()];
-  if (!coinRate || !targetRate) return coins;
-  return (coins / coinRate) * targetRate;
+export function convertCoins(coins: number, target: Currency, rates: Record<string, number> | undefined): number {
+  const cur = resolveCurrency(target, rates);
+  if (cur === 'coin' || !rates) return coins;
+  return (coins / rates[COIN_RATE_KEY]) * rates[cur.toUpperCase()];
 }
 
 function round2(n: number): string {
@@ -25,8 +34,10 @@ function round2(n: number): string {
   });
 }
 
+/** Chuỗi giá hiển thị, vd "1,232.34 coin" hoặc "$677.10". */
 export function fmt(coins: number, target: Currency, rates?: Record<string, number>): string {
-  const value = convertCoins(coins, target, rates);
-  if (target === 'coin') return `${round2(value)} coin`;
-  return `${SYMBOL[target] ?? ''}${round2(value)}`;
+  const cur = resolveCurrency(target, rates);
+  const value = convertCoins(coins, cur, rates);
+  if (cur === 'coin') return `${round2(value)} coin`;
+  return `${currencySymbol(cur)}${round2(value)}`;
 }
