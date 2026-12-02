@@ -901,11 +901,11 @@ label {
   margin: 8px 0 4px;
 }
 
-.turnstile-wrapper :global(.cf-turnstile) {
+.turnstile-wrapper .cf-turnstile {
   max-width: 100%;
 }
 
-.turnstile-wrapper :global(.cf-turnstile) > iframe {
+.turnstile-wrapper .cf-turnstile > iframe {
   max-width: 100%;
 }
 

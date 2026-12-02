@@ -4,3 +4,8 @@ node_modules
 .wrangler
 .DS_Store
 *.tsbuildinfo
+
+.dev.vars
+.env*.local
+.env
+.wrangler-dryrun

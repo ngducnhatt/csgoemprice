@@ -28,11 +28,10 @@ CSE_DEVICE_UUID = "6f9c3e2a-7b1d-4a5e-9c8f-2d3e4f5a6b7c"
 # URL dashboard Vercel (để lệnh /link và /start); bỏ trống nếu chưa có
 DASHBOARD_URL = "https://csgoemprice.vercel.app"
 
-# Token/khóa để thẳng ở đây (không cần wrangler secret put)
-TELEGRAM_BOT_TOKEN = "9100504955:AAGrzjZoqbj7ySyDm6WUKQ-XoMd7STPmBic"
+# Secret (TELEGRAM_BOT_TOKEN, CSE_API_KEY, CRON_SECRET) KHÔNG đặt ở đây.
+# Local: đặt trong backend/.dev.vars (đã gitignore). Deploy: npx wrangler secret put <TÊN>
 # (Tuỳ chọn) username bot, không có @. Bỏ trống worker tự lấy qua getMe và cache vào D1.
 # TELEGRAM_BOT_USERNAME = "mydeals_bot"
-CSE_API_KEY = "a8dbb3bed0b1fb298c83282e1562380f"   # API key CSGOEmpire: per_page 200 -> 2500
 DEBUG = "false"   # bật "true" để dùng /debug/* khi test local
 # Secret để bảo vệ debug endpoints (bắt buộc nếu DEBUG=true)
 # DEBUG_SECRET = "your-debug-secret-here"
@@ -47,4 +46,3 @@ MAX_CARDS_PER_RUN = "12"
 # URL công khai của worker + secret cho /internal/cron (scheduled() gọi lại qua HTTP
 # để chạy công việc nặng trong ngân sách CPU của request thay vì của cron trigger).
 WORKER_URL = "https://csgoemprice.ngducnhatt.workers.dev"
-CRON_SECRET = "cron-2f8b1e4a-9c3d-4e5f-8a6b-7c1d9e0f2a3b"
