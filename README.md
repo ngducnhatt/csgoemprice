@@ -8,7 +8,7 @@ Stack: Cloudflare Workers + D1 + Telegram Bot. Kiến trúc chi tiết xem [`ARC
 
 ```
 backend/    Cloudflare Worker (API + cron + render card + Telegram)  → deploy Cloudflare
-frontend/   Next.js dashboard (login username Telegram + quản lý filter + deals)   → deploy Vercel
+frontend/   Next.js dashboard (login username Telegram + quản lý filter)         → deploy Vercel
 ```
 
 ## Yêu cầu

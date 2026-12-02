@@ -48,42 +48,48 @@ export default function ConnectPage() {
   }, [username, busy]);
 
   return (
-    <div className="screen-center login-screen connect-screen">
-      <span className="brand-mark" aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 14 }} />
-      <h1 className="screen-title">Kết nối với bot</h1>
-      <p className="login-sub">
-        Bạn chưa kết nối với bot. Bấm nút bên dưới để mở Telegram, sau đó nhấn <b>Start</b> (hoặc gửi{' '}
-        <b>/start</b>) cho bot.
-      </p>
-
-      <a className="btn btn-accent btn-block connect-cta" href={BOT_URL} target="_blank" rel="noreferrer">
-        <TelegramIcon />
-        Mở Telegram &amp; nhấn Start
-      </a>
-
-      <button
-        type="button"
-        className="btn btn-ghost btn-block connect-cta"
-        onClick={() => void check()}
-        disabled={busy || !username}
-      >
-        {busy ? 'Đang kiểm tra…' : 'Tôi đã nhấn Start — Kiểm tra lại'}
-      </button>
-
-      {error && (
-        <p className="login-error" role="alert">
-          {error}
+    <div className="auth-page">
+      <div className="login-card connect-screen">
+        <span
+          className="brand-mark"
+          aria-hidden="true"
+          style={{ width: 48, height: 48, borderRadius: 14 }}
+        />
+        <h1 className="screen-title">Kết nối với bot</h1>
+        <p className="login-sub">
+          Bạn chưa kết nối với bot. Bấm nút bên dưới để mở Telegram, sau đó nhấn <b>Start</b> (hoặc gửi{' '}
+          <b>/start</b>) cho bot.
         </p>
-      )}
 
-      <p className="login-hint">
-        {username && (
-          <>
-            Đang kết nối cho <b>@{username}</b> ·{' '}
-          </>
+        <a className="btn btn-accent btn-block connect-cta" href={BOT_URL} target="_blank" rel="noreferrer">
+          <TelegramIcon />
+          Mở Telegram &amp; nhấn Start
+        </a>
+
+        <button
+          type="button"
+          className="btn btn-ghost btn-block connect-cta"
+          onClick={() => void check()}
+          disabled={busy || !username}
+        >
+          {busy ? 'Đang kiểm tra…' : 'Tôi đã nhấn Start — Kiểm tra lại'}
+        </button>
+
+        {error && (
+          <p className="login-error" role="alert">
+            {error}
+          </p>
         )}
-        <a href="/">Đổi username</a>
-      </p>
+
+        <p className="login-hint">
+          {username && (
+            <>
+              Đang kết nối cho <b>@{username}</b> ·{' '}
+            </>
+          )}
+          <a href="/">Đổi username</a>
+        </p>
+      </div>
     </div>
   );
 }

@@ -324,7 +324,7 @@ DASHBOARD_URL = "https://<app>.vercel.app"
 - Next.js (App Router) + TypeScript. Đăng nhập bằng **username Telegram** (không dùng QR/Login Widget).
   1. Người dùng nhấn `/start` cho bot → webhook lưu username + chat_id vào D1.
   2. Dashboard gọi `POST /api/auth/login` với username → tìm user đã có chat_id → cấp session token HMAC (7 ngày).
-- Trang: `/` (filter + deals), `/filters/new` (builder đầy đủ), `/deals` (lịch sử), `/settings` (currency).
+- Trang: `/` (quản lý filter + chọn currency + dọn tin nhắn Telegram), `/connect` (hướng dẫn mở bot khi chưa `/start`).
 - Không query D1 trực tiếp; mọi thứ qua Worker `/api/*`.
 
 ---

@@ -7,7 +7,6 @@ import {
   getToken,
   setToken,
   type Currency,
-  type Deal,
   type Filter,
   type FilterConditions,
   type User,
@@ -40,22 +39,27 @@ const CURRENCIES: { value: Currency; label: string }[] = [
   { value: 'eur', label: 'EUR' },
   { value: 'gbp', label: 'GBP' },
 ];
-const CURRENCY_SYMBOL: Record<string, string> = { usd: '$', eur: '€', gbp: '£' };
-const STEAM_ICON_BASE = 'https://community.cloudflare.steamstatic.com/economy/image/';
 
 const WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || '';
 const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || '';
+
+type FilterTab = 'all' | 'on' | 'off';
+const FILTER_TABS: { key: FilterTab; label: string }[] = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'on', label: 'Đang bật' },
+  { key: 'off', label: 'Đang tắt' },
+];
 
 export default function Home() {
   const [authed, setAuthed] = useState(false);
   const [checking, setChecking] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [filters, setFilters] = useState<Filter[]>([]);
-  const [deals, setDeals] = useState<Deal[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [clearingDeals, setClearingDeals] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [confirmClean, setConfirmClean] = useState(false);
+  const [tab, setTab] = useState<FilterTab>('all');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingFilter, setEditingFilter] = useState<Filter | null>(null);
 
@@ -63,10 +67,9 @@ export default function Home() {
     if (!getToken()) return;
     setError('');
     try {
-      const [me, fs, ds] = await Promise.all([api.me(), api.filters(), api.deals(50)]);
+      const [me, fs] = await Promise.all([api.me(), api.filters()]);
       setUser(me.user);
       setFilters(fs.filters);
-      setDeals(ds.deals);
       setAuthed(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lỗi tải dữ liệu');
@@ -96,7 +99,7 @@ export default function Home() {
     setAuthed(false);
     setUser(null);
     setFilters([]);
-    setDeals([]);
+    setNotice('');
   };
 
   const changeCurrency = async (currency: Currency) => {
@@ -130,41 +133,28 @@ export default function Home() {
     }
   };
 
-  const removeDeal = async (d: Deal) => {
-    try {
-      const r = await api.deleteDeal(d.id);
-      setDeals((list) => list.filter((x) => x.id !== d.id));
-      if (d.message_id && !r.telegramDeleted) {
-        setNotice('Đã xoá thông báo trên web, nhưng không xoá được tin Telegram (tin cũ hơn 48h hoặc đã bị xoá).');
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không xoá được thông báo');
-    }
-  };
-
-  const clearDeals = async () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
-      window.setTimeout(() => setConfirmClear(false), 4000);
+  // Dọn toàn bộ tin nhắn deal đã gửi trên Telegram + lịch sử phía server.
+  const cleanTelegram = async () => {
+    if (!confirmClean) {
+      setConfirmClean(true);
+      window.setTimeout(() => setConfirmClean(false), 4000);
       return;
     }
-    setConfirmClear(false);
-    setClearingDeals(true);
+    setConfirmClean(false);
+    setCleaning(true);
     try {
-      const r = await api.deleteAllDeals();
-      setDeals([]);
-      const parts = [`Đã xoá ${r.removed} thông báo trên web`, `${r.telegramDeleted} tin Telegram`];
-      if (r.telegramMissing > 0) {
-        parts.push(`${r.telegramMissing} tin cũ hơn 48h không xoá được trong chat`);
-      }
-      if (r.noMessageId > 0) {
-        parts.push(`${r.noMessageId} thông báo cũ không lưu liên kết tin nhắn`);
-      }
+      const r = await api.clearTelegramMessages();
+      const parts: string[] = [];
+      if (r.removed > 0) parts.push(`Đã xoá ${r.removed} thông báo`);
+      else parts.push('Không có thông báo nào để xoá');
+      if (r.telegramDeleted > 0) parts.push(`${r.telegramDeleted} tin nhắn Telegram`);
+      if (r.telegramMissing > 0) parts.push(`${r.telegramMissing} tin cũ hơn 48h không xoá được`);
+      if (r.noMessageId > 0) parts.push(`${r.noMessageId} thông báo cũ không lưu liên kết tin`);
       setNotice(`${parts.join(' · ')}.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Không xoá được thông báo');
+      setError(e instanceof Error ? e.message : 'Không dọn được tin nhắn Telegram');
     } finally {
-      setClearingDeals(false);
+      setCleaning(false);
     }
   };
 
@@ -204,6 +194,13 @@ export default function Home() {
   if (!authed) {
     return <LoginScreen onLoggedIn={load} error={error} />;
   }
+
+  const activeCount = filters.filter((f) => f.is_active).length;
+  const shownFilters = filters.filter((f) =>
+    tab === 'all' ? true : tab === 'on' ? !!f.is_active : !f.is_active,
+  );
+  const tabCount = (key: FilterTab): number =>
+    key === 'all' ? filters.length : key === 'on' ? activeCount : filters.length - activeCount;
 
   return (
     <div className="app">
@@ -247,7 +244,7 @@ export default function Home() {
         )}
 
         {notice && (
-          <div className="banner banner-warn rise" style={riseVars(0)} role="status">
+          <div className="banner banner-info rise" style={riseVars(0)} role="status">
             <AlertIcon className="banner-icon" />
             <div className="banner-body">
               {notice}
@@ -282,26 +279,52 @@ export default function Home() {
           </div>
         )}
 
-        <section className="section rise" style={riseVars(1)}>
-          <div className="section-head">
-            <h2 className="section-title">Bộ lọc theo dõi</h2>
+        <section className="panel rise" style={riseVars(0)}>
+          <div className="panel-head">
+            <div className="panel-head-text">
+              <h2 className="section-title">Bộ lọc theo dõi</h2>
+              <p className="panel-sub">Bot gửi tin nhắn Telegram mỗi khi có item khớp điều kiện.</p>
+            </div>
             <button className="btn btn-accent" onClick={openCreate}>
               + Tạo filter
             </button>
           </div>
 
-          {filters.length === 0 ? (
-            <div className="card">
+          <div className="tabs" role="tablist" aria-label="Lọc theo trạng thái">
+            {FILTER_TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                className={`tab${tab === t.key ? ' active' : ''}`}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+                <span className="tab-count">{tabCount(t.key)}</span>
+              </button>
+            ))}
+          </div>
+
+          {shownFilters.length === 0 ? (
+            <div className="empty-card">
               <div className="empty">
                 <TuneIcon className="empty-icon" />
                 <p className="empty-text">
-                  Chưa có bộ lọc nào. Tạo filter đầu tiên để bot báo cho bạn mỗi khi có item giá tốt.
+                  {filters.length === 0
+                    ? 'Chưa có bộ lọc nào. Tạo filter đầu tiên để bot báo mỗi khi có item giá tốt.'
+                    : 'Không có filter nào trong mục này.'}
                 </p>
+                {filters.length === 0 && (
+                  <button className="btn btn-accent btn-sm" onClick={openCreate}>
+                    + Tạo filter đầu tiên
+                  </button>
+                )}
               </div>
             </div>
           ) : (
             <div className="stack">
-              {filters.map((f, i) => (
+              {shownFilters.map((f, i) => (
                 <FilterCard
                   key={f.id}
                   f={f}
@@ -313,50 +336,21 @@ export default function Home() {
               ))}
             </div>
           )}
-        </section>
 
-        <section className="section rise" style={riseVars(2)}>
-          <div className="section-head">
-            <h2 className="section-title">Deals gần đây</h2>
-            <div className="section-actions">
-              {deals.length > 0 && (
-                <button
-                  className={`btn btn-sm ${confirmClear ? 'btn-danger confirming' : 'btn-ghost'}`}
-                  onClick={() => void clearDeals()}
-                  disabled={clearingDeals}
-                  title="Xoá toàn bộ thông báo trên web và tin nhắn Telegram còn xoá được (dưới 48h)"
-                >
-                  {clearingDeals ? 'Đang xoá…' : confirmClear ? 'Chắc chắn xoá tất cả?' : 'Xoá tất cả'}
-                </button>
-              )}
-              <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
-                Làm mới
-              </button>
-            </div>
+          <div className="panel-foot">
+            <span>
+              Thông báo deal được gửi qua Telegram
+              {BOT_USERNAME ? ` @${BOT_USERNAME}` : ''}.
+            </span>
+            <button
+              className={`btn btn-sm ${confirmClean ? 'btn-danger confirming' : 'btn-ghost'}`}
+              onClick={() => void cleanTelegram()}
+              disabled={cleaning}
+              title="Xoá lịch sử thông báo và tin nhắn deal trên Telegram (tin cũ hơn 48h không xoá được)"
+            >
+              {cleaning ? 'Đang dọn…' : confirmClean ? 'Chắc chắn xoá?' : 'Dọn tin nhắn Telegram'}
+            </button>
           </div>
-
-          {deals.length === 0 ? (
-            <div className="card">
-              <div className="empty">
-                <SparkIcon className="empty-icon" />
-                <p className="empty-text">
-                  Chưa có deal nào được báo. Khi bot tìm thấy item khớp filter, chúng sẽ xuất hiện ở đây.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="stack">
-              {deals.map((d, i) => (
-                <DealCard
-                  key={d.id}
-                  d={d}
-                  currency={user?.currency ?? 'coin'}
-                  style={riseVars(i)}
-                  onRemove={() => void removeDeal(d)}
-                />
-              ))}
-            </div>
-          )}
         </section>
       </main>
 
@@ -386,41 +380,6 @@ export default function Home() {
 
 function riseVars(i: number): CSSProperties {
   return { '--i': Math.min(i, 8) } as CSSProperties;
-}
-
-function parseIconUrl(deal: Deal): string | undefined {
-  if (!deal.payload) return undefined;
-  try {
-    const p = JSON.parse(deal.payload) as { icon_url?: string };
-    if (!p.icon_url) return undefined;
-    return p.icon_url.startsWith('http') ? p.icon_url : STEAM_ICON_BASE + p.icon_url;
-  } catch {
-    return undefined;
-  }
-}
-
-function fmtMoney(n: number | null | undefined, currency: string): string {
-  const v = Number.isFinite(n) ? (n as number) : 0;
-  const s = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return currency === 'coin' ? `${s} coin` : `${CURRENCY_SYMBOL[currency] ?? ''}${s}`;
-}
-
-function timeAgo(createdAt: string): string {
-  const t = Date.parse(createdAt.replace(' ', 'T') + 'Z');
-  if (!Number.isFinite(t)) return createdAt;
-  const s = Math.max(0, (Date.now() - t) / 1000);
-  if (s < 60) return 'vừa xong';
-  const m = s / 60;
-  if (m < 60) return `${Math.floor(m)} phút trước`;
-  const h = m / 60;
-  if (h < 24) return `${Math.floor(h)} giờ trước`;
-  return `${Math.floor(h / 24)} ngày trước`;
-}
-
-function initials(name: string): string {
-  const clean = name.replace(/★|™/g, '').trim();
-  const parts = clean.split(/\s+/);
-  return parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : clean.slice(0, 2);
 }
 
 /* ---------- components ---------- */
@@ -470,58 +429,61 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
   const botUrl = BOT_USERNAME ? `https://t.me/${BOT_USERNAME}` : 'https://t.me';
 
   return (
-    <div className="screen-center login-screen">
-      <BrandMark big />
-      <h1 className="screen-title">csgoprice</h1>
-      <p className="login-sub">
-        Nhập username Telegram để vào dashboard. Telegram chỉ cho bot nhắn tin với người đã mở bot và
-        nhấn <b>/start</b> một lần.
-      </p>
-
-      <form className="login-form" onSubmit={submit}>
-        <label className="sr-only" htmlFor="tg-username">
-          Username Telegram
-        </label>
-        <div className="login-input-row">
-          <span className="login-at" aria-hidden="true">
-            @
-          </span>
-          <input
-            id="tg-username"
-            value={username}
-            onChange={(e) => {
-              setUsername(e.target.value.replace(/^@+/, ''));
-              setLoginError('');
-            }}
-            placeholder="username"
-            autoComplete="username"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            autoFocus
-            disabled={busy}
-          />
-        </div>
-        <button className="btn btn-accent btn-block" type="submit" disabled={busy || !username.trim()}>
-          {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
-        </button>
-      </form>
-
-      {shownError && (
-        <p className="login-error" role="alert">
-          {shownError}
+    <div className="auth-page">
+      <div className="login-card">
+        <BrandMark big />
+        <h1 className="screen-title">csgoprice</h1>
+        <p className="login-sub">
+          Nhập username Telegram để vào dashboard. Telegram chỉ cho bot nhắn tin với người đã mở bot và
+          nhấn <b>/start</b> một lần.
         </p>
-      )}
 
-      {BOT_USERNAME && (
-        <p className="login-hint">
-          Chưa dùng bot lần nào? Mở{' '}
-          <a href={botUrl} target="_blank" rel="noreferrer">
-            @{BOT_USERNAME}
-          </a>{' '}
-          và nhấn <b>Start</b> (chỉ cần một lần). Nếu từng chặn bot, mở lại và nhấn Start để bật thông báo.
-        </p>
-      )}
+        <form className="login-form" onSubmit={submit}>
+          <label className="sr-only" htmlFor="tg-username">
+            Username Telegram
+          </label>
+          <div className="login-input-row">
+            <span className="login-at" aria-hidden="true">
+              @
+            </span>
+            <input
+              id="tg-username"
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value.replace(/^@+/, ''));
+                setLoginError('');
+              }}
+              placeholder="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoFocus
+              disabled={busy}
+            />
+          </div>
+          <button className="btn btn-accent btn-block" type="submit" disabled={busy || !username.trim()}>
+            {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+          </button>
+        </form>
+
+        {shownError && (
+          <p className="login-error" role="alert">
+            {shownError}
+          </p>
+        )}
+
+        {BOT_USERNAME && (
+          <p className="login-hint">
+            Chưa dùng bot lần nào? Mở{' '}
+            <a href={botUrl} target="_blank" rel="noreferrer">
+              @{BOT_USERNAME}
+            </a>{' '}
+            và nhấn <b>Start</b> (chỉ cần một lần). Nếu từng chặn bot, mở lại và nhấn Start để bật
+            thông báo.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -586,57 +548,6 @@ function FilterCard({
           {confirming ? 'Chắc chắn?' : 'Xoá'}
         </button>
       </div>
-    </div>
-  );
-}
-
-function DealCard({
-  d,
-  currency,
-  style,
-  onRemove,
-}: {
-  d: Deal;
-  currency: string;
-  style: CSSProperties;
-  onRemove: () => void;
-}) {
-  const iconUrl = parseIconUrl(d);
-  return (
-    <div className="card deal-card rise" style={style}>
-      <a
-        className="deal-main"
-        href={`https://csgoempire.com/item/${d.item_id}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={`Mở ${d.market_name} trên CSGOEmpire`}
-      >
-        <div className="deal-thumb">
-          {iconUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={iconUrl} alt={d.market_name} loading="lazy" referrerPolicy="no-referrer" />
-          ) : (
-            <span className="deal-thumb-fallback">{initials(d.market_name)}</span>
-          )}
-        </div>
-        <div className="deal-name">
-          <div className="deal-title">{d.market_name}</div>
-          <div className="deal-time">{timeAgo(d.created_at)}</div>
-        </div>
-        <div className="deal-price">
-          <div className="deal-price-main">{fmtMoney(d.market_value, currency)}</div>
-          <div className="deal-price-sub">Rec {fmtMoney(d.suggested_price, currency)}</div>
-        </div>
-        <div className="deal-badge">−{(-d.above_recommended_price).toFixed(1)}%</div>
-      </a>
-      <button
-        className="deal-del"
-        onClick={onRemove}
-        aria-label={`Xoá thông báo ${d.market_name}`}
-        title="Xoá thông báo này (kèm tin Telegram nếu còn xoá được)"
-      >
-        <TrashIcon />
-      </button>
     </div>
   );
 }
@@ -980,31 +891,6 @@ function TuneIcon({ className }: { className?: string }) {
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function SparkIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3zM18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-}
-
-function TrashIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 11v4.5M13.5 11v4.5"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
       />
     </svg>
   );

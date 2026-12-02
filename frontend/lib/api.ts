@@ -33,20 +33,6 @@ export interface User {
   delivery_checked_at?: number | null;
 }
 
-export interface Deal {
-  id: number;
-  item_id: number;
-  market_name: string;
-  market_value: number;
-  suggested_price: number;
-  above_recommended_price: number;
-  currency: string;
-  created_at: string;
-  payload?: string;
-  /** message_id của tin Telegram (null với thông báo cũ trước khi có tính năng xoá). */
-  message_id?: number | null;
-}
-
 const WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || '';
 
 let token: string | null = null;
@@ -118,10 +104,11 @@ export const api = {
   updateFilter: (id: string, b: { name?: string; conditions?: FilterConditions; is_active?: number }) =>
     req<{ ok: boolean }>(`/api/filters/${id}`, 'PATCH', b),
   deleteFilter: (id: string) => req<{ ok: boolean }>(`/api/filters/${id}`, 'DELETE'),
-  deals: (limit = 50) => req<{ deals: Deal[] }>(`/api/deals?limit=${limit}`),
-  deleteDeal: (id: number) =>
-    req<{ ok: boolean; telegramDeleted: boolean }>(`/api/notifications/${id}`, 'DELETE'),
-  deleteAllDeals: () =>
+  /**
+   * Dọn toàn bộ thông báo deal: xoá lịch sử phía server và các tin nhắn
+   * Telegram còn xoá được (Bot API giới hạn 48h).
+   */
+  clearTelegramMessages: () =>
     req<{
       ok: boolean;
       removed: number;
