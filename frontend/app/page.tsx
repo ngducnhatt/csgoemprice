@@ -12,7 +12,7 @@ import {
   type User,
 } from '../lib/api';
 import Sheet from '../components/Sheet';
-import { SegmentedControl, Switch } from '../components/controls';
+import { SegmentedControl, Switch, type SegmentOption } from '../components/controls';
 
 const CATEGORIES = [
   'Knife',
@@ -44,10 +44,15 @@ const WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || '';
 const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || '';
 
 type FilterTab = 'all' | 'on' | 'off';
-const FILTER_TABS: { key: FilterTab; label: string }[] = [
-  { key: 'all', label: 'Tất cả' },
-  { key: 'on', label: 'Đang bật' },
-  { key: 'off', label: 'Đang tắt' },
+const STATUS_OPTIONS: SegmentOption<FilterTab>[] = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'on', label: 'Đang bật' },
+  { value: 'off', label: 'Đang tắt' },
+];
+type View = 'filters' | 'settings';
+const VIEWS: { key: View; label: string }[] = [
+  { key: 'filters', label: 'Bộ lọc' },
+  { key: 'settings', label: 'Cài đặt' },
 ];
 
 export default function Home() {
@@ -60,6 +65,8 @@ export default function Home() {
   const [cleaning, setCleaning] = useState(false);
   const [confirmClean, setConfirmClean] = useState(false);
   const [tab, setTab] = useState<FilterTab>('all');
+  const [view, setView] = useState<View>('filters');
+  const [q, setQ] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingFilter, setEditingFilter] = useState<Filter | null>(null);
 
@@ -196,163 +203,194 @@ export default function Home() {
   }
 
   const activeCount = filters.filter((f) => f.is_active).length;
-  const shownFilters = filters.filter((f) =>
-    tab === 'all' ? true : tab === 'on' ? !!f.is_active : !f.is_active,
-  );
-  const tabCount = (key: FilterTab): number =>
-    key === 'all' ? filters.length : key === 'on' ? activeCount : filters.length - activeCount;
+  const allOn = filters.length > 0 && activeCount === filters.length;
+  const query = q.trim().toLowerCase();
+  const shownFilters = filters
+    .filter((f) => (tab === 'all' ? true : tab === 'on' ? !!f.is_active : !f.is_active))
+    .filter((f) => !query || f.name.toLowerCase().includes(query));
+
+  const toggleAll = async () => {
+    const next = allOn ? 0 : 1;
+    try {
+      await Promise.all(filters.map((f) => api.updateFilter(f.id, { is_active: next })));
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Lỗi');
+    }
+  };
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
+      <div className="xshell">
+        <header className="xhead">
+          <div className="xhead-brand">
             <span className="brand-mark" aria-hidden="true" />
             <span className="brand-name">csgoprice</span>
           </div>
-          <SegmentedControl
-            options={CURRENCIES}
-            value={user?.currency ?? 'coin'}
-            onChange={(v) => void changeCurrency(v)}
-          />
-          <div className="topbar-actions">
-            {user?.username && (
-              <span className="user-chip">
-                <span className="user-chip-dot" aria-hidden="true" />@{user.username}
-              </span>
-            )}
-            <button className="btn btn-ghost btn-sm" onClick={logout}>
-              Đăng xuất
+          <div className="xhead-actions">
+            {user?.username && <span className="user-chip">@{user.username}</span>}
+            <button className="icon-btn" onClick={logout} aria-label="Đăng xuất" title="Đăng xuất">
+              <LogoutIcon />
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="main">
-        {error && (
-          <div className="banner banner-error rise" style={riseVars(0)} role="alert">
-            <AlertIcon className="banner-icon" />
-            <div className="banner-body">
-              {error}
-              <div className="banner-actions">
-                <button className="btn btn-ghost btn-sm" onClick={() => setError('')}>
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {notice && (
-          <div className="banner banner-info rise" style={riseVars(0)} role="status">
-            <AlertIcon className="banner-icon" />
-            <div className="banner-body">
-              {notice}
-              <div className="banner-actions">
-                <button className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {user?.delivery_error && (
-          <div className="banner banner-warn rise" style={riseVars(0)} role="alert">
-            <AlertIcon className="banner-icon" />
-            <div className="banner-body">
-              <strong>Bot không gửi được tin nhắn Telegram.</strong> {user.delivery_error}
-              <div className="banner-actions">
-                <a
-                  className="btn btn-ghost btn-sm"
-                  href={`https://t.me/${BOT_USERNAME}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Mở @{BOT_USERNAME} và nhấn Start
-                </a>
-                <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
-                  Kiểm tra lại
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <section className="panel rise" style={riseVars(0)}>
-          <div className="panel-head">
-            <div className="panel-head-text">
-              <h2 className="section-title">Bộ lọc theo dõi</h2>
-              <p className="panel-sub">Bot gửi tin nhắn Telegram mỗi khi có item khớp điều kiện.</p>
-            </div>
-            <button className="btn btn-accent" onClick={openCreate}>
-              + Tạo filter
+        <nav className="xtabs" role="tablist" aria-label="Mục">
+          {VIEWS.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              role="tab"
+              aria-selected={view === v.key}
+              className={`xtab${view === v.key ? ' active' : ''}`}
+              onClick={() => setView(v.key)}
+            >
+              {v.label}
             </button>
-          </div>
+          ))}
+        </nav>
 
-          <div className="tabs" role="tablist" aria-label="Lọc theo trạng thái">
-            {FILTER_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.key}
-                className={`tab${tab === t.key ? ' active' : ''}`}
-                onClick={() => setTab(t.key)}
-              >
-                {t.label}
-                <span className="tab-count">{tabCount(t.key)}</span>
-              </button>
-            ))}
-          </div>
-
-          {shownFilters.length === 0 ? (
-            <div className="empty-card">
-              <div className="empty">
-                <TuneIcon className="empty-icon" />
-                <p className="empty-text">
-                  {filters.length === 0
-                    ? 'Chưa có bộ lọc nào. Tạo filter đầu tiên để bot báo mỗi khi có item giá tốt.'
-                    : 'Không có filter nào trong mục này.'}
-                </p>
-                {filters.length === 0 && (
-                  <button className="btn btn-accent btn-sm" onClick={openCreate}>
-                    + Tạo filter đầu tiên
+        <main className="xmain">
+          {error && (
+            <div className="banner banner-error rise" style={riseVars(0)} role="alert">
+              <AlertIcon className="banner-icon" />
+              <div className="banner-body">
+                {error}
+                <div className="banner-actions">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setError('')}>
+                    Đóng
                   </button>
-                )}
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="stack">
-              {shownFilters.map((f, i) => (
-                <FilterCard
-                  key={f.id}
-                  f={f}
-                  style={riseVars(i)}
-                  onToggle={() => void toggleFilter(f)}
-                  onRemove={() => void removeFilter(f)}
-                  onEdit={() => openEdit(f)}
-                />
-              ))}
             </div>
           )}
 
-          <div className="panel-foot">
-            <span>
-              Thông báo deal được gửi qua Telegram
-              {BOT_USERNAME ? ` @${BOT_USERNAME}` : ''}.
-            </span>
-            <button
-              className={`btn btn-sm ${confirmClean ? 'btn-danger confirming' : 'btn-ghost'}`}
-              onClick={() => void cleanTelegram()}
-              disabled={cleaning}
-              title="Xoá lịch sử thông báo và tin nhắn deal trên Telegram (tin cũ hơn 48h không xoá được)"
-            >
-              {cleaning ? 'Đang dọn…' : confirmClean ? 'Chắc chắn xoá?' : 'Dọn tin nhắn Telegram'}
-            </button>
-          </div>
-        </section>
-      </main>
+          {notice && (
+            <div className="banner banner-info rise" style={riseVars(0)} role="status">
+              <AlertIcon className="banner-icon" />
+              <div className="banner-body">
+                {notice}
+                <div className="banner-actions">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {user?.delivery_error && (
+            <div className="banner banner-warn rise" style={riseVars(0)} role="alert">
+              <AlertIcon className="banner-icon" />
+              <div className="banner-body">
+                <strong>Bot không gửi được tin nhắn Telegram.</strong> {user.delivery_error}
+                <div className="banner-actions">
+                  <a
+                    className="btn btn-ghost btn-sm"
+                    href={`https://t.me/${BOT_USERNAME}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Mở @{BOT_USERNAME} và nhấn Start
+                  </a>
+                  <button className="btn btn-ghost btn-sm" onClick={() => void load()}>
+                    Kiểm tra lại
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {view === 'filters' ? (
+            <>
+              <div className="xsearch">
+                <SearchIcon className="xsearch-icon" />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Tìm filter theo tên…"
+                  aria-label="Tìm filter"
+                />
+              </div>
+
+              <div className="xbar">
+                <SegmentedControl options={STATUS_OPTIONS} value={tab} onChange={setTab} />
+                <button className="btn btn-outline btn-sm" onClick={openCreate}>
+                  <PlusIcon className="xbtn-icon" />
+                  Tạo filter
+                </button>
+              </div>
+
+              <div className="xsummary">
+                <span>
+                  {activeCount} of {filters.length} đang bật
+                </span>
+                <span className="xsummary-toggle">
+                  Bật tất cả
+                  <Switch checked={allOn} onChange={() => void toggleAll()} />
+                </span>
+              </div>
+
+              <div className="xsection-label">Tất cả filter</div>
+
+              {shownFilters.length === 0 ? (
+                <div className="xempty">
+                  <TuneIcon className="empty-icon" />
+                  <p className="empty-text">
+                    {filters.length === 0
+                      ? 'Chưa có filter nào. Tạo filter đầu tiên để bot báo mỗi khi có item giá tốt.'
+                      : 'Không có filter nào khớp.'}
+                  </p>
+                  {filters.length === 0 && (
+                    <button className="btn btn-accent btn-sm" onClick={openCreate}>
+                      + Tạo filter đầu tiên
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="xlist">
+                  {shownFilters.map((f, i) => (
+                    <FilterRow
+                      key={f.id}
+                      f={f}
+                      style={riseVars(i)}
+                      onToggle={() => void toggleFilter(f)}
+                      onRemove={() => void removeFilter(f)}
+                      onEdit={() => openEdit(f)}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="xsettings">
+              <section className="xcard2">
+                <h3>Tiền tệ hiển thị</h3>
+                <SegmentedControl
+                  options={CURRENCIES}
+                  value={user?.currency ?? 'coin'}
+                  onChange={(v) => void changeCurrency(v)}
+                />
+              </section>
+
+              <section className="xcard2">
+                <h3>Thông báo Telegram</h3>
+                <p>
+                  Bot gửi deal qua {BOT_USERNAME ? `@${BOT_USERNAME}` : 'Telegram'}. Dọn sẽ xoá các tin deal đã
+                  gửi (tin cũ hơn 48h không xoá được trong chat).
+                </p>
+                <button
+                  className={`btn btn-sm ${confirmClean ? 'btn-danger confirming' : 'btn-outline'}`}
+                  onClick={() => void cleanTelegram()}
+                  disabled={cleaning}
+                >
+                  {cleaning ? 'Đang dọn…' : confirmClean ? 'Chắc chắn xoá?' : 'Dọn tin nhắn Telegram'}
+                </button>
+              </section>
+            </div>
+          )}
+        </main>
+      </div>
 
       <Sheet
         open={sheetOpen}
@@ -488,7 +526,7 @@ function LoginScreen({ onLoggedIn, error }: { onLoggedIn: () => Promise<void>; e
   );
 }
 
-function FilterCard({
+function FilterRow({
   f,
   style,
   onToggle,
@@ -518,7 +556,7 @@ function FilterCard({
 
   return (
     <div
-      className={`card filter-card rise ${f.is_active ? '' : 'is-off'}`}
+      className={`xrow rise${f.is_active ? '' : ' is-off'}`}
       style={style}
       onClick={onEdit}
       onKeyDown={(e) => {
@@ -531,25 +569,34 @@ function FilterCard({
       tabIndex={0}
       aria-label={`Sửa filter ${f.name}`}
     >
-      <div className="filter-info">
-        <div className="filter-name">{f.name}</div>
-        <div className="filter-meta">
+      <span className="xrow-icon" aria-hidden="true">
+        {firstLetter(f.name)}
+      </span>
+      <div className="xrow-info">
+        <div className="xrow-name">{f.name}</div>
+        <div className="xrow-meta">
           {describe(f.conditions)}
           {!f.is_active && ' · đang tắt'}
         </div>
       </div>
-      <div className="filter-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <Switch checked={!!f.is_active} onChange={onToggle} />
+      <div className="xrow-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <button
-          className={`btn btn-danger btn-sm ${confirming ? 'confirming' : ''}`}
+          className={`icon-btn danger${confirming ? ' confirming' : ''}`}
           onClick={handleDelete}
           aria-label={confirming ? 'Xác nhận xoá filter' : 'Xoá filter'}
+          title="Xoá filter"
         >
-          {confirming ? 'Chắc chắn?' : 'Xoá'}
+          {confirming ? 'Xoá?' : <TrashIcon />}
         </button>
+        <Switch checked={!!f.is_active} onChange={onToggle} />
       </div>
     </div>
   );
+}
+
+function firstLetter(name: string): string {
+  const clean = name.replace(/[^\p{L}\p{N}]/gu, '').trim();
+  return (clean.charAt(0) || '#').toUpperCase();
 }
 
 function describe(c: FilterConditions): string {
@@ -891,6 +938,51 @@ function TuneIcon({ className }: { className?: string }) {
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function SearchIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M20 20l-4.2-4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PlusIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function TrashIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 11v4.5M13.5 11v4.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function LogoutIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );

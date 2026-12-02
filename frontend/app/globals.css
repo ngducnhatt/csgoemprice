@@ -507,15 +507,14 @@ label {
   width: 100%;
 }
 
-/* ---------- Segmented control (đặt trên header tối) ---------- */
+/* ---------- Segmented control (nền xám nhạt, thumb trắng) ---------- */
 .segmented {
   position: relative;
   display: flex;
   flex: none;
   padding: 3px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: var(--radius-md);
+  background: #eceff3;
+  border-radius: 12px;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -524,9 +523,9 @@ label {
   top: 3px;
   bottom: 3px;
   left: 3px;
-  background: var(--accent);
-  border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  background: #fff;
+  border-radius: 9px;
+  box-shadow: 0 1px 2px rgba(32, 33, 36, 0.14);
   will-change: transform;
 }
 
@@ -534,15 +533,16 @@ label {
   position: relative;
   z-index: 1;
   flex: 1 1 0;
-  min-width: 58px;
+  min-width: 0;
+  min-height: 34px;
   padding: 6px 12px;
   overflow: hidden;
-  color: #c3ced9;
+  color: var(--text-2);
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: 9px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.4;
   text-overflow: ellipsis;
@@ -556,7 +556,7 @@ label {
 }
 
 .segmented-option.active {
-  color: #fff;
+  color: var(--text);
 }
 
 /* ---------- Switch (toggle xanh) ---------- */
@@ -1297,5 +1297,398 @@ label {
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+
+/* ==========================================================
+   Bố cục bảng dọc kiểu J2TEAM (nền trắng, tab, danh sách)
+   ========================================================== */
+.app {
+  background: #e9edf2;
+}
+
+.xshell {
+  max-width: 520px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background: #fff;
+}
+
+.xhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.xhead-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.xhead-brand .brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.xhead-brand .brand-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.xhead-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.xhead .user-chip {
+  color: var(--text-2);
+  background: #f1f3f6;
+  border: 0;
+  font-size: 12.5px;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--text-2);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.icon-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.icon-btn:hover {
+  color: var(--text);
+  background: #f1f3f6;
+}
+
+.icon-btn.danger:hover {
+  color: var(--red);
+  background: var(--red-soft);
+}
+
+.icon-btn.confirming {
+  width: auto;
+  padding: 0 10px;
+  color: #fff;
+  background: var(--red);
+}
+
+/* Tab chính: chữ xanh + gạch chân xanh khi chọn */
+.xtabs {
+  display: flex;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.xtab {
+  position: relative;
+  flex: 1 1 0;
+  padding: 12px 0 13px;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.xtab:hover {
+  color: var(--text);
+}
+
+.xtab.active {
+  color: var(--accent);
+}
+
+.xtab.active::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  content: '';
+  background: var(--accent);
+  border-radius: 3px 3px 0 0;
+}
+
+.xmain {
+  padding-bottom: 40px;
+}
+
+.xmain > .banner {
+  margin: 14px 16px 0;
+}
+
+.xsearch {
+  position: relative;
+  margin: 16px 16px 0;
+}
+
+.xsearch input {
+  width: 100%;
+  min-height: 44px;
+  padding-left: 42px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  font-size: 14.5px;
+}
+
+.xsearch-icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 19px;
+  height: 19px;
+  color: var(--text-3);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.xbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 16px 0;
+}
+
+.xbar .segmented {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.xbar .segmented-option {
+  padding: 6px 6px;
+  font-size: 13px;
+}
+
+.xbar .btn {
+  flex: none;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.btn-outline {
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--hairline-strong);
+}
+
+.btn-outline:hover {
+  background: #f6f8fb;
+}
+
+.btn-outline.confirming,
+.btn-outline:disabled {
+  color: var(--text);
+}
+
+.xbtn-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.xsummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 0 16px 14px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.xsummary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.xsection-label {
+  padding: 16px 16px 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.xlist {
+  display: flex;
+  flex-direction: column;
+}
+
+.xrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xrow:hover {
+  background: #f7f9fc;
+}
+
+.xrow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.xrow-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: #1d3557;
+  background: #e8edf5;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.xrow-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.xrow-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xrow-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xrow-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.xrow.is-off .xrow-info,
+.xrow.is-off .xrow-icon {
+  opacity: 0.5;
+}
+
+.xempty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 36px 24px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.xempty .empty-text {
+  max-width: 320px;
+}
+
+.xsettings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+
+.xcard2 {
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+}
+
+.xcard2 h3 {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.xcard2 p {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.xcard2 .segmented {
+  width: 100%;
+}
+
+@media (min-width: 641px) {
+  .xshell {
+    margin: 28px auto;
+    min-height: auto;
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: var(--shadow-1);
+  }
+}
+
+@media (max-width: 480px) {
+  .xrow {
+    padding: 12px 12px;
+  }
+
+  .xbar {
+    margin-right: 12px;
+    margin-left: 12px;
+  }
+
+  .xsearch {
+    margin-right: 12px;
+    margin-left: 12px;
+  }
+
+  .xsummary {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .xsection-label {
+    padding-left: 12px;
   }
 }
