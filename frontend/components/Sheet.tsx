@@ -43,6 +43,15 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
     }
   }, []);
 
+  // Khoảng trượt để sheet ra hẳn khỏi viewport (desktop: sheet căn giữa nên phải trượt
+  // quá đáy màn hình, không chỉ bằng chiều cao của nó — nếu không sẽ khựng rồi mới biến mất).
+  const travel = () => {
+    const sheet = sheetRef.current;
+    if (!sheet) return 600;
+    const base = sheet.getBoundingClientRect().top - (springRef.current?.value ?? 0);
+    return Math.max(sheet.offsetHeight, window.innerHeight - base + 8);
+  };
+
   const getSpring = () => {
     if (!springRef.current) {
       const s = new Spring(0, { response: 0.38, dampingRatio: 0.8 });
@@ -69,7 +78,7 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
         // Bắt đầu từ vị trí đang có (interruptible) thay vì nhảy về dưới rồi bay lên.
         apply(s.value, sheetRef.current.offsetHeight);
       } else {
-        s.setValue(sheetRef.current?.offsetHeight ?? 600);
+        s.setValue(travel());
         apply(s.value, sheetRef.current?.offsetHeight ?? 600);
       }
       s.setTarget(0);
@@ -77,8 +86,7 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
     } else if (mounted) {
       closingRef.current = true;
       const s = getSpring();
-      const height = sheetRef.current?.offsetHeight ?? 600;
-      s.setTarget(height, dragRef.current ? dragRef.current.velocity : undefined);
+      s.setTarget(travel(), dragRef.current ? dragRef.current.velocity : undefined);
       document.body.style.overflow = '';
     }
     return () => {
@@ -139,7 +147,7 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
         closingRef.current = false;
         s.setTarget(0, d.velocity);
       } else {
-        s.setTarget(height, d.velocity);
+        s.setTarget(travel(), d.velocity);
       }
       return;
     }
@@ -147,7 +155,7 @@ export default function Sheet({ open, onClose, title, children }: SheetProps) {
     if (shouldClose) {
       onClose();
       closingRef.current = true;
-      s.setTarget(height, d.velocity);
+      s.setTarget(travel(), d.velocity);
     } else {
       // Bàn giao vận tốc thả tay cho cú bật lại -> không có "brick wall".
       s.setTarget(0, d.velocity);

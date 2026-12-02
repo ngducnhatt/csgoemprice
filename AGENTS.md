@@ -274,3 +274,19 @@ For important API integrations, document:
 | Feature | Implemented functionality |
 | Official Source | Documentation URL |
 | Endpoint | Documented API
+
+## 12. AUTO BUILD & PUSH (BẮT BUỘC)
+
+Sau mỗi thay đổi trong `backend/` hoặc `frontend/`, agent phải tự động:
+
+1. **Kiểm tra và build:**
+   - Backend: `npx tsc --noEmit` (trong `backend/`) phải thành công.
+   - Frontend: `npm run build` (trong `frontend/`) phải thành công.
+   - Nếu build hoặc typecheck lỗi thì sửa trước, không commit/push code lỗi.
+2. **Kiểm tra bảo mật trước khi commit:**
+   - Không commit `.env*`, `.dev.vars`, `wrangler.toml` có chứa secret, hay bất kỳ token/API key/CRON secret nào.
+   - Secret chỉ đặt qua `backend/.dev.vars` (local, đã gitignore) hoặc `wrangler secret put` (deploy).
+3. **Commit:** chỉ stage file liên quan, message theo kiểu `feat:` / `fix:` / `chore:`, nhất quán với lịch sử repo.
+4. **Push:** `git push origin main` lên `https://github.com/ngducnhatt/csgoprice.git`. Backend và frontend đi cùng một repo/commit khi cả hai thay đổi.
+5. Không `git push --force`, không viết lại lịch sử, và không xóa secret khỏi lịch sử nếu chưa có xác nhận rõ ràng của người dùng.
+6. Báo lại người dùng: commit hash, kết quả build/typecheck, và xác nhận push thành công.

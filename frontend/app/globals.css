@@ -1320,6 +1320,7 @@ label {
    Bố cục bảng dọc kiểu J2TEAM (nền trắng, tab, danh sách)
    ========================================================== */
 .app {
+  display: flow-root;
   background: #e9edf2;
 }
 
