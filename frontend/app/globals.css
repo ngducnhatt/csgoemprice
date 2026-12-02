@@ -1,5 +1,5 @@
 /* ============================================================
-   csgoprice — giao diện sáng, tối giản kiểu Google/J2TEAM
+   csgoemprice — giao diện sáng, tối giản kiểu Google/J2TEAM
    - Nền xám sáng, panel trắng, viền mảnh, bóng nhẹ
    - Header navy đậm + khối thương hiệu xanh dương
    - Nút bo góc 8px, toggle/checkbox xanh, tab gạch chân xanh
@@ -892,6 +892,21 @@ label {
   padding-left: 34px;
   border-radius: var(--radius-md);
   font-size: 15px;
+}
+
+/* Turnstile */
+.turnstile-wrapper {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 4px;
+}
+
+.turnstile-wrapper :global(.cf-turnstile) {
+  max-width: 100%;
+}
+
+.turnstile-wrapper :global(.cf-turnstile) > iframe {
+  max-width: 100%;
 }
 
 .login-card .login-error {

@@ -5,7 +5,16 @@ const BASE = 'https://csgoempire.com/api/v2';
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function validateDeviceUuid(uuid: string): void {
+  if (!UUID_REGEX.test(uuid)) {
+    throw new Error('CSE_DEVICE_UUID must be a valid UUID v4');
+  }
+}
+
 function headers(env: Env): Record<string, string> {
+  validateDeviceUuid(env.CSE_DEVICE_UUID);
   const h: Record<string, string> = {
     'User-Agent': UA,
     Accept: 'application/json',
@@ -64,16 +73,19 @@ export async function fetchDeals(env: Env, priceMaxAbove: number, maxPages = 50)
   const byId = new Map<number, CsgoItem>();
   let page = 1;
   let lastPage = 1;
-  do {
+  
+  while (page <= maxPages) {
     const data = await get<ItemsResponse>('/trading/items', env, {
       page,
       per_page: perPage,
       price_max_above: priceMaxAbove,
     });
+    if (data.last_page === 0) break;
     for (const it of data.data) if (!byId.has(it.id)) byId.set(it.id, toCoins(it));
     lastPage = data.last_page;
+    if (page >= lastPage) break;
     page += 1;
-  } while (page <= lastPage && page <= maxPages);
+  }
 
   return [...byId.values()];
 }
@@ -92,6 +104,11 @@ const nameCache = new Map<string, { at: number; items: string[] }>();
 const NAME_CACHE_TTL_MS = 5 * 60 * 1000;
 const NAME_CACHE_MAX = 100;
 
+function getCacheKey(env: Env, query: string): string {
+  const perPage = env.CSE_API_KEY ? 1000 : 200;
+  return `${query.toLowerCase()}:${perPage}`;
+}
+
 /** Bỏ hậu tố exterior: "AK-47 | Redline (Field-Tested)" -> "AK-47 | Redline". */
 const EXTERIOR_SUFFIX_RE =
   /\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)\s*$/i;
@@ -109,23 +126,24 @@ function baseMarketName(name: string): string {
 export async function searchItemNames(env: Env, q: string, limit = 8): Promise<string[]> {
   const query = q.trim();
   if (query.length < 2) return [];
-  const key = query.toLowerCase();
+  const key = getCacheKey(env, query);
 
   const hit = nameCache.get(key);
   if (hit && Date.now() - hit.at < NAME_CACHE_TTL_MS) return hit.items.slice(0, limit);
 
+  const perPage = env.CSE_API_KEY ? 1000 : 200;
   const data = await get<ItemsResponse>('/trading/items', env, {
     page: 1,
     // Search của CSGOEmpire là fuzzy, nhiều kết quả không liên quan lẫn lộn và có
     // thể đẩy kết quả đúng xuống trang sau -> lấy nhiều listing rồi tự lọc chặt.
-    per_page: env.CSE_API_KEY ? 1000 : 200,
+    per_page: perPage,
     search: query,
   });
 
   // Lọc: MỌI từ khoá phải xuất hiện trong tên (vd "awp asiimov" khớp
   // "AWP | Asiimov" dù tên có " | " xen giữa). Lọc này cũng loại bỏ kết quả
   // fuzzy nhiễu của CSGOEmpire.
-  const tokens = key.split(/\s+/).filter(Boolean);
+  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matchesAll = (name: string): boolean => {
     const n = name.toLowerCase();
     return tokens.every((t) => n.includes(t));
@@ -145,14 +163,14 @@ export async function searchItemNames(env: Env, q: string, limit = 8): Promise<s
   for (let page = 2; page <= maxPages && names.size < limit && page <= data.last_page; page++) {
     const next = await get<ItemsResponse>('/trading/items', env, {
       page,
-      per_page: env.CSE_API_KEY ? 1000 : 200,
+      per_page: perPage,
       search: query,
     });
     collect(next);
   }
   const sorted = [...names].sort((a, b) => {
-    const aStarts = a.toLowerCase().startsWith(key) ? 0 : 1;
-    const bStarts = b.toLowerCase().startsWith(key) ? 0 : 1;
+    const aStarts = a.toLowerCase().startsWith(query.toLowerCase()) ? 0 : 1;
+    const bStarts = b.toLowerCase().startsWith(query.toLowerCase()) ? 0 : 1;
     if (aStarts !== bStarts) return aStarts - bStarts;
     return a.length - b.length || a.localeCompare(b);
   });

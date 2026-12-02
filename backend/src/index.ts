@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
 import type { Currency, Env } from './types';
-import { getRates, handleCron, type SendPayload } from './cron';
+import { getRates, handleCron, type SendPayload, SEND_WAVE_SIZE } from './cron';
 import { handleTelegramWebhook, sendDeal, itemImageUrl } from './telegram';
 import { fetchTopDeals } from './csgoempire';
 import { resolveCurrency } from './currency';
@@ -11,30 +10,44 @@ import api from './api';
 
 const app = new Hono<{ Bindings: Env }>();
 
-// Tự tạo bảng D1 (idempotent) — chạy 1 lần mỗi isolate.
-let schemaReady = false;
+// Khởi tạo schema D1 (idempotent) — chạy khi cần thiết.
 app.use('*', async (c, next) => {
-  if (!schemaReady) {
-    await initSchema(c.env);
-    schemaReady = true;
-  }
+  await initSchema(c.env);
   await next();
 });
 
-app.use(
-  '/api/*',
-  cors({
-    origin: '*',
-    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Authorization', 'Content-Type'],
-  }),
-);
+// Custom CORS middleware with dynamic origin from env
+app.use('/api/*', async (c, next) => {
+  const allowedOrigin = c.env.DASHBOARD_URL ? new URL(c.env.DASHBOARD_URL).origin : '*';
+  const origin = c.req.header('Origin') ?? '';
+  
+  // Set CORS headers for all responses
+  if (allowedOrigin === '*') {
+    c.header('Access-Control-Allow-Origin', origin || '*');
+  } else if (origin && origin === allowedOrigin) {
+    c.header('Access-Control-Allow-Origin', origin);
+  } else {
+    // Still set the allowed origin for preflight to work
+    c.header('Access-Control-Allow-Origin', allowedOrigin);
+  }
+  
+  c.header('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  c.header('Access-Control-Allow-Credentials', 'true');
+  c.header('Access-Control-Max-Age', '86400');
+  
+  if (c.req.method === 'OPTIONS') {
+    return c.newResponse(null, 204);
+  }
+  
+  await next();
+});
 
 app.get('/health', (c) => c.json({ ok: true }));
 
-// Debug (chỉ khi DEBUG="true"): gửi 3 deal đầu tới chat_id để test luồng fetch -> gửi Telegram.
+// Debug (chỉ khi DEBUG_SECRET được set): gửi 3 deal đầu tới chat_id để test luồng fetch -> gửi Telegram.
 app.get('/debug/notify', async (c) => {
-  if (c.env.DEBUG !== 'true') return c.json({ error: 'debug disabled' }, 403);
+  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
   const chatId = parseInt(c.req.query('chat_id') ?? '', 10);
   if (!chatId) return c.json({ error: 'chat_id required' }, 400);
   try {
@@ -63,10 +76,10 @@ app.get('/debug/notify', async (c) => {
   }
 });
 
-// Debug (chỉ khi DEBUG="true"): đốt CPU theo từng tick (mỗi tick ~2M vòng lặp) để
+// Debug (chỉ khi DEBUG_SECRET được set): đốt CPU theo từng tick (mỗi tick ~2M vòng lặp) để
 // đo ngân sách CPU thực tế của invocation — xem wrangler tail để biết chết ở tick nào.
 app.get('/debug/cpuburn', async (c) => {
-  if (c.env.DEBUG !== 'true') return c.json({ error: 'debug disabled' }, 403);
+  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
   const n = Math.min(parseInt(c.req.query('n') ?? '30', 10) || 30, 300);
   const k = Math.min(parseInt(c.req.query('k') ?? '2', 10) || 2, 20); // triệu vòng/tick
   let acc = 0;
@@ -78,9 +91,9 @@ app.get('/debug/cpuburn', async (c) => {
   return c.json({ ticks: n, k, acc });
 });
 
-// Debug (chỉ khi DEBUG="true"): render đúng 1 card, đo từ phía client bằng curl -w time_total.
+// Debug (chỉ khi DEBUG_SECRET được set): render đúng 1 card, đo từ phía client bằng curl -w time_total.
 app.get('/debug/render1', async (c) => {
-  if (c.env.DEBUG !== 'true') return c.json({ error: 'debug disabled' }, 403);
+  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
   const items = await fetchTopDeals(c.env, 0, 10);
   const it = items.find((i) => i.icon_url) ?? items[0];
   const iconUrl = itemImageUrl(it.icon_url);
@@ -97,10 +110,10 @@ app.get('/debug/render1', async (c) => {
   return c.json({ ok: true, size: png.length, iconBytes: icon.length });
 });
 
-// Debug (chỉ khi DEBUG="true"): đo giới hạn wall-clock của waitUntil trong invocation kiểu
+// Debug (chỉ khi DEBUG_SECRET được set): đo giới hạn wall-clock của waitUntil trong invocation kiểu
 // request — log tick mỗi 5s, xem wrangler tail để biết nó sống được bao lâu.
 app.get('/debug/wt', async (c) => {
-  if (c.env.DEBUG !== 'true') return c.json({ error: 'debug disabled' }, 403);
+  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
   c.executionCtx.waitUntil(
     (async () => {
       for (let i = 0; i < 24; i++) {
@@ -112,9 +125,9 @@ app.get('/debug/wt', async (c) => {
   return c.json({ ok: true });
 });
 
-// Debug (chỉ khi DEBUG="true"): đo CPU thực tế của từng phần trong luồng cron.
+// Debug (chỉ khi DEBUG_SECRET được set): đo CPU thực tế của từng phần trong luồng cron.
 app.get('/debug/perf', async (c) => {
-  if (c.env.DEBUG !== 'true') return c.json({ error: 'debug disabled' }, 403);
+  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
   const out: Record<string, unknown> = {};
 
   // 0) Control: vòng lặp thuần CPU để xác minh đồng hồ + tốc độ CPU.
@@ -265,10 +278,9 @@ export default {
           const jobs = data?.jobs ?? [];
           if (jobs.length === 0) return;
           console.log(`cron: fanning out ${jobs.length} cards`);
-          const WAVE = 6;
           let okCount = 0;
-          for (let i = 0; i < jobs.length; i += WAVE) {
-            const wave = jobs.slice(i, i + WAVE).map(async (job) => {
+          for (let i = 0; i < jobs.length; i += SEND_WAVE_SIZE) {
+            const wave = jobs.slice(i, i + SEND_WAVE_SIZE).map(async (job) => {
               try {
                 const r = await fetch(`${env.WORKER_URL}/internal/send`, {
                   method: 'POST',

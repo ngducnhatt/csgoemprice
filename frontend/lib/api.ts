@@ -37,7 +37,7 @@ const WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || '';
 
 let token: string | null = null;
 if (typeof window !== 'undefined') {
-  token = localStorage.getItem('csgoprice_token');
+  token = localStorage.getItem('csgoemprice_token');
 }
 
 export function getToken(): string | null {
@@ -47,8 +47,8 @@ export function getToken(): string | null {
 export function setToken(t: string | null): void {
   token = t;
   if (typeof window !== 'undefined') {
-    if (t) localStorage.setItem('csgoprice_token', t);
-    else localStorage.removeItem('csgoprice_token');
+    if (t) localStorage.setItem('csgoemprice_token', t);
+    else localStorage.removeItem('csgoemprice_token');
   }
 }
 
@@ -92,9 +92,10 @@ async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
 }
 
 export const api = {
-  login: (username: string) =>
+  login: (username: string, turnstileToken?: string) =>
     req<{ token: string; user: { id: number; username: string | null } }>('/api/auth/login', 'POST', {
       username,
+      turnstile_token: turnstileToken,
     }),
   me: () => req<{ user: User }>('/api/me'),
   updateMe: (b: { currency?: Currency }) => req<{ user: User }>('/api/me', 'PATCH', b),
@@ -104,6 +105,8 @@ export const api = {
   updateFilter: (id: string, b: { name?: string; conditions?: FilterConditions; is_active?: number }) =>
     req<{ ok: boolean }>(`/api/filters/${id}`, 'PATCH', b),
   deleteFilter: (id: string) => req<{ ok: boolean }>(`/api/filters/${id}`, 'DELETE'),
+  batchUpdateFilters: (updates: { id: string; is_active: number }[]) =>
+    req<{ ok: boolean }>('/api/filters/batch', 'PATCH', { updates }),
   /** Ngắt kết nối bot: bot không gửi thông báo nữa, cần /start lại để dùng tiếp. */
   unlink: () => req<{ ok: boolean }>('/api/unlink', 'POST'),
   searchItems: (q: string) => req<{ items: string[] }>(`/api/items/search?q=${encodeURIComponent(q)}`),

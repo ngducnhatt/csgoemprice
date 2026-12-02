@@ -71,6 +71,9 @@ export default function Home() {
     const [checking, setChecking] = useState(true);
     const [user, setUser] = useState<User | null>(null);
     const [filters, setFilters] = useState<Filter[]>([]);
+    // Ref đồng bộ với `filters`: 2 lần bấm liên tiếp đọc được trạng thái mới nhất ngay lập tức.
+    const filtersRef = useRef<Filter[]>([]);
+    const writeQueue = useRef(new Map<string, Promise<void>>());
     const [error, setError] = useState('');
     const [unlinking, setUnlinking] = useState(false);
     const [confirmUnlink, setConfirmUnlink] = useState(false);
@@ -80,18 +83,23 @@ export default function Home() {
     const [sheetOpen, setSheetOpen] = useState(false);
     const [editingFilter, setEditingFilter] = useState<Filter | null>(null);
 
+    const setFilterList = useCallback((next: Filter[]) => {
+        filtersRef.current = next;
+        setFilters(next);
+    }, []);
+
     const load = useCallback(async () => {
         if (!getToken()) return;
         setError('');
         try {
             const [me, fs] = await Promise.all([api.me(), api.filters()]);
             setUser(me.user);
-            setFilters(fs.filters);
+            setFilterList(fs.filters);
             setAuthed(true);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Lỗi tải dữ liệu');
         }
-    }, []);
+    }, [setFilterList]);
 
     // Dev-only: seed phiên bằng ?seed=<token> (&sheet=1 để mở sheet) — chỉ phục vụ kiểm thử giao diện.
     useEffect(() => {
@@ -131,22 +139,34 @@ export default function Home() {
         }
     };
 
-    const toggleFilter = async (f: Filter) => {
-        try {
-            await api.updateFilter(f.id, { is_active: f.is_active ? 0 : 1 });
-            await load();
-        } catch (e) {
-            setError(e instanceof Error ? e.message : 'Lỗi');
-        }
+    // Xếp hàng ghi theo từng filter: request cùng filter chạy tuần tự (trạng thái cuối
+    // luôn khớp lần bấm cuối), filter khác nhau chạy song song. Lỗi -> đồng bộ lại từ server.
+    const enqueueWrite = (ids: string[], job: () => Promise<unknown>) => {
+        const run: Promise<void> = Promise.all(
+            ids.map((id) => writeQueue.current.get(id) ?? Promise.resolve()),
+        )
+            .then(job)
+            .then(() => undefined)
+            .catch(async (e: unknown) => {
+                await load();
+                setError(e instanceof Error ? e.message : 'Lỗi');
+            });
+        ids.forEach((id) => writeQueue.current.set(id, run));
     };
 
-    const removeFilter = async (f: Filter) => {
-        try {
-            await api.deleteFilter(f.id);
-            await load();
-        } catch (e) {
-            setError(e instanceof Error ? e.message : 'Lỗi');
-        }
+    const toggleFilter = (f: Filter) => {
+        const cur = filtersRef.current.find((x) => x.id === f.id);
+        if (!cur) return;
+        const next = cur.is_active ? 0 : 1;
+        setFilterList(
+            filtersRef.current.map((x) => (x.id === f.id ? { ...x, is_active: next } : x)),
+        );
+        enqueueWrite([f.id], () => api.updateFilter(f.id, { is_active: next }));
+    };
+
+    const removeFilter = (f: Filter) => {
+        setFilterList(filtersRef.current.filter((x) => x.id !== f.id));
+        enqueueWrite([f.id], () => api.deleteFilter(f.id));
     };
 
     // Ngắt kết nối bot: server bỏ chat_id, nên sau đó đăng xuất ngay.
@@ -182,7 +202,7 @@ export default function Home() {
         return (
             <div className="screen-center">
                 <BrandMark big />
-                <h1 className="screen-title">csgoprice</h1>
+                <h1 className="screen-title">csgoemprice</h1>
                 <p>
                     Thiếu biến môi trường <code>NEXT_PUBLIC_WORKER_URL</code>.
                     Tạo file <code>.env.local</code> rồi khởi động lại.
@@ -214,16 +234,14 @@ export default function Home() {
         )
         .filter((f) => !query || f.name.toLowerCase().includes(query));
 
-    const toggleAll = async () => {
-        const next = allOn ? 0 : 1;
-        try {
-            await Promise.all(
-                filters.map((f) => api.updateFilter(f.id, { is_active: next })),
-            );
-            await load();
-        } catch (e) {
-            setError(e instanceof Error ? e.message : 'Lỗi');
-        }
+    const toggleAll = () => {
+        const cur = filtersRef.current;
+        const next = cur.length > 0 && cur.every((f) => f.is_active) ? 0 : 1;
+        setFilterList(cur.map((f) => ({ ...f, is_active: next })));
+        enqueueWrite(
+            cur.map((f) => f.id),
+            () => api.batchUpdateFilters(cur.map((f) => ({ id: f.id, is_active: next }))),
+        );
     };
 
     return (
@@ -232,7 +250,7 @@ export default function Home() {
                 <header className="xhead">
                     <div className="xhead-brand">
                         <span className="brand-mark" aria-hidden="true" />
-                        <span className="brand-name">csgoprice</span>
+                        <span className="brand-name">csgoemprice</span>
                     </div>
                     <div className="xhead-actions">
                         {user?.username && (
@@ -491,14 +509,30 @@ function LoginScreen({
     const [username, setUsername] = useState('');
     const [busy, setBusy] = useState(false);
     const [loginError, setLoginError] = useState('');
+    const turnstileRef = useRef<HTMLDivElement>(null);
+    const [turnstileToken, setTurnstileToken] = useState('');
+
+    const resetTurnstile = () => {
+        if (turnstileRef.current && (window as any).turnstile) {
+            (window as any).turnstile.reset(turnstileRef.current);
+            setTurnstileToken('');
+        }
+    };
 
     const doLogin = async () => {
         const value = username.trim().replace(/^@+/, '');
         if (!value || busy) return;
+        
+        const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+        if (turnstileSiteKey && !turnstileToken) {
+            setLoginError('Vui lòng hoàn tất xác minh Turnstile');
+            return;
+        }
+        
         setBusy(true);
         setLoginError('');
         try {
-            const r = await api.login(value);
+            const r = await api.login(value, turnstileToken);
             setToken(r.token);
             await onLoggedIn();
         } catch (err) {
@@ -510,6 +544,7 @@ function LoginScreen({
             setLoginError(
                 err instanceof Error ? err.message : 'Đăng nhập thất bại',
             );
+            resetTurnstile();
         } finally {
             setBusy(false);
         }
@@ -520,16 +555,22 @@ function LoginScreen({
         void doLogin();
     };
 
+    const onTurnstileVerify = (token: string) => {
+        setTurnstileToken(token);
+    };
+
     const shownError = loginError || error;
     const botUrl = BOT_USERNAME
         ? `https://t.me/${BOT_USERNAME}`
         : 'https://t.me';
+    const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    const hasTurnstile = !!turnstileSiteKey;
 
     return (
         <div className="auth-page">
             <div className="login-card">
                 <BrandMark big />
-                <h1 className="screen-title">csgoprice</h1>
+                <h1 className="screen-title">csgoemprice</h1>
                 <p className="login-sub">
                     Nhập username Telegram để vào dashboard. Telegram chỉ cho
                     bot nhắn tin với người đã mở bot và nhấn <b>/start</b> một
@@ -560,10 +601,24 @@ function LoginScreen({
                             disabled={busy}
                         />
                     </div>
+
+                    {hasTurnstile && (
+                        <div className="turnstile-wrapper">
+                            <div
+                                ref={turnstileRef}
+                                className="cf-turnstile"
+                                data-sitekey={turnstileSiteKey}
+                                data-callback={onTurnstileVerify}
+                                data-expired-callback={resetTurnstile}
+                                data-error-callback={resetTurnstile}
+                            />
+                        </div>
+                    )}
+
                     <button
                         className="btn btn-accent btn-block"
                         type="submit"
-                        disabled={busy || !username.trim()}
+                        disabled={busy || !username.trim() || (hasTurnstile && !turnstileToken)}
                     >
                         {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
                     </button>

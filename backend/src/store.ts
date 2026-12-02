@@ -49,6 +49,22 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_notifications_u ON notifications(user_id, created_at)`,
 ];
 
+const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION_KEY = 'schema_version';
+
+async function getSchemaVersion(env: Env): Promise<number> {
+  const row = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(SCHEMA_VERSION_KEY).first<{ value: string }>();
+  return row ? parseInt(row.value, 10) : 0;
+}
+
+async function setSchemaVersion(env: Env, version: number): Promise<void> {
+  await env.DB.prepare(
+    'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  )
+    .bind(SCHEMA_VERSION_KEY, String(version))
+    .run();
+}
+
 /**
  * Nâng cấp bảng sent_items cũ (id, created_at) -> (user_id, item_id, price, created_at).
  * - Chép quan hệ "đã thấy" cho từng user hiện có.
@@ -113,11 +129,16 @@ async function migrateColumns(env: Env): Promise<void> {
 }
 
 export async function initSchema(env: Env): Promise<void> {
+  const currentVersion = await getSchemaVersion(env);
+  if (currentVersion >= SCHEMA_VERSION) return;
+
   await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
   await migrateColumns(env);
   // Index tạo SAU migration: bảng cũ (id, created_at) chưa có cột item_id.
   await migrateSentItems(env);
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_sent_item ON sent_items(item_id)').run();
+
+  await setSchemaVersion(env, SCHEMA_VERSION);
 }
 
 // ---------- meta ----------
@@ -227,7 +248,15 @@ export async function ensureUser(env: Env, uid: number, username?: string | null
 }
 
 // ---------- filters ----------
-function parseFilter(r: { id: string; user_id: number; name: string; conditions: string; is_active: number }): FilterRow {
+interface FilterDbRow {
+  id: string;
+  user_id: number;
+  name: string;
+  conditions: string;
+  is_active: number;
+}
+
+function parseFilter(r: FilterDbRow): FilterRow {
   let conditions: FilterConditions;
   try {
     conditions = JSON.parse(r.conditions) as FilterConditions;
@@ -238,13 +267,13 @@ function parseFilter(r: { id: string; user_id: number; name: string; conditions:
 }
 
 export async function listActiveFilters(env: Env): Promise<FilterRow[]> {
-  const res = await env.DB.prepare('SELECT * FROM filters WHERE is_active = 1').all();
-  return (res.results ?? []).map((r) => parseFilter(r as never));
+  const res = await env.DB.prepare('SELECT * FROM filters WHERE is_active = 1').all<FilterDbRow>();
+  return (res.results ?? []).map(parseFilter);
 }
 
 export async function listFiltersByUser(env: Env, uid: number): Promise<FilterRow[]> {
-  const res = await env.DB.prepare('SELECT * FROM filters WHERE user_id = ?').bind(uid).all();
-  return (res.results ?? []).map((r) => parseFilter(r as never));
+  const res = await env.DB.prepare('SELECT * FROM filters WHERE user_id = ?').bind(uid).all<FilterDbRow>();
+  return (res.results ?? []).map(parseFilter);
 }
 
 export async function createFilter(
@@ -263,6 +292,18 @@ export async function createFilter(
 export async function deleteFilter(env: Env, uid: number, id: string): Promise<boolean> {
   const res = await env.DB.prepare('DELETE FROM filters WHERE id = ? AND user_id = ?').bind(id, uid).run();
   return (res.meta?.changes ?? 0) > 0;
+}
+
+/** Bật/tắt nhiều filter của 1 user trong một D1 batch (chỉ ảnh hưởng filter thuộc uid). */
+export async function setFiltersActive(
+  env: Env,
+  uid: number,
+  updates: { id: string; is_active: number }[],
+): Promise<void> {
+  const stmt = env.DB.prepare('UPDATE filters SET is_active = ? WHERE id = ? AND user_id = ?');
+  for (let i = 0; i < updates.length; i += 50) {
+    await env.DB.batch(updates.slice(i, i + 50).map((u) => stmt.bind(u.is_active, u.id, uid)));
+  }
 }
 
 export async function updateFilter(
@@ -333,12 +374,12 @@ export async function insertNotifications(env: Env, rows: NotificationRow[]): Pr
   }
 }
 
-export async function listRecentNotifications(env: Env, uid: number, limit = 10) {
+export async function listRecentNotifications(env: Env, uid: number, limit = 10): Promise<NotificationRow[]> {
   const res = await env.DB.prepare(
     'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?',
   )
     .bind(uid, limit)
-    .all();
+    .all<NotificationRow>();
   return res.results ?? [];
 }
 
@@ -426,10 +467,10 @@ export async function baselineSent(
  * Giữ nguyên mọi item còn trên market — kể cả item CHƯA gửi được (deferred/failed) để
  * lần chạy sau thử lại. Consumer đánh dấu item gửi thành công; các item đó luôn nằm
  * trong market hiện tại nên không bị xoá.
+ * Nếu currentIds rỗng (fetch thất bại), không xoá gì cả.
  */
 export async function pruneSent(env: Env, currentIds: number[]): Promise<void> {
   if (currentIds.length === 0) {
-    await env.DB.prepare('DELETE FROM sent_items').run();
     return;
   }
   await env.DB.prepare(

@@ -13,7 +13,11 @@ import {
 } from './store';
 import { itemImageUrl } from './telegram';
 
-const RATES_KEY = 'exchange_rates';
+export const RATES_KEY = 'exchange_rates';
+export const DEFAULT_MAX_CARDS_PER_RUN = 12;
+export const SEND_WAVE_SIZE = 6;
+export const DELIVERY_RETRY_MS = 60 * 60 * 1000;
+export const PRICE_CHANGE_THRESHOLD = 0.001;
 
 /** Tỷ giá CSGOEmpire đã cache trong D1 (cron làm tươi mỗi lần chạy trước khi gửi). */
 export async function getRates(env: Env): Promise<Record<string, number> | undefined> {
@@ -59,7 +63,7 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   if (filters.length === 0) return [];
 
   // Ngưỡng giảm giá nhỏ nhất mà mọi user quan tâm -> phạm vi fetch chung.
-  const minDiscount = Math.min(...filters.map((f) => f.conditions.discountPctMin ?? 0));
+  const minDiscount = Math.max(0, Math.min(...filters.map((f) => f.conditions.discountPctMin ?? 0)));
   const priceMaxAbove = minDiscount <= 0 ? 0 : -minDiscount;
 
   let items: CsgoItem[];
@@ -76,7 +80,6 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   const users = new Map<number, UserRow>((await listActiveUsers(env)).map((u) => [u.telegram_user_id, u]));
   // User từng bị chặn/chưa start: tạm bỏ qua, mỗi giờ thử lại 1 lần (nhẹ nhàng)
   // để tự phục hồi nếu họ đã mở lại bot mà không nhấn /start.
-  const DELIVERY_RETRY_MS = 60 * 60 * 1000;
   const isDeliveryBlocked = (u: UserRow): boolean =>
     !!u.delivery_error && Date.now() - (u.delivery_checked_at ?? 0) < DELIVERY_RETRY_MS;
   let blockedSkipped = 0;
@@ -136,7 +139,7 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
       const key = `${f.user_id}:${item.id}`;
       const prevPrice = sent.get(key);
       // Đã gửi với đúng giá này -> bỏ qua. Giá khác (hoặc chưa từng gửi) -> xét tiếp.
-      if (prevPrice != null && Math.abs(prevPrice - price) < 0.001) continue;
+      if (prevPrice != null && Math.abs(prevPrice - price) < PRICE_CHANGE_THRESHOLD) continue;
 
       if (!matchItem(f.conditions, item)) continue;
       if (seenPairs.has(key)) continue;
@@ -145,7 +148,7 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
     }
   }
 
-  const maxCards = Math.max(1, parseInt(env.MAX_CARDS_PER_RUN ?? '12', 10) || 12);
+  const maxCards = Math.max(1, parseInt(env.MAX_CARDS_PER_RUN ?? String(DEFAULT_MAX_CARDS_PER_RUN), 10) || DEFAULT_MAX_CARDS_PER_RUN);
   console.log(`cron: matches=${matches.length} maxCards=${maxCards} blockedSkipped=${blockedSkipped}`);
   if (matches.length === 0) {
     await pruneSent(env, currentIds);

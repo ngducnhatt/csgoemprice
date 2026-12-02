@@ -22,7 +22,11 @@ async function hmac(key: Uint8Array | string, data: string): Promise<Uint8Array>
 }
 
 export function sessionSecret(env: Env): string {
-  return env.SESSION_SECRET || env.TELEGRAM_BOT_TOKEN;
+  const secret = env.SESSION_SECRET;
+  if (!secret) {
+    throw new Error('SESSION_SECRET environment variable is required');
+  }
+  return secret;
 }
 
 export async function signSession(uid: number, secret: string, ttlSec = SESSION_TTL_SEC): Promise<string> {

@@ -279,13 +279,13 @@ Quy tắc khớp (`matchItem`):
 
 ### `wrangler.toml`
 ```toml
-name = "csgoprice"
+name = "csgoemprice"
 main = "src/index.ts"
 compatibility_date = "2024-11-01"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "csgoprice"
+database_name = "csgoemprice"
 database_id = "<điền sau khi tạo>"
 
 [triggers]

@@ -33,7 +33,7 @@ npx wrangler login          # mở trình duyệt, đăng nhập Cloudflare
 ### 1.2 Tạo database D1
 
 ```bash
-npx wrangler d1 create csgoprice
+npx wrangler d1 create csgoemprice
 ```
 
 Kết quả in ra dạng:
@@ -75,7 +75,7 @@ CSE_API_KEY = ""                        # tuỳ chọn: API key CSGOEmpire
 ### 1.5 Khởi tạo bảng D1
 
 ```bash
-npx wrangler d1 execute csgoprice --file=schema.sql --remote
+npx wrangler d1 execute csgoemprice --file=schema.sql --remote
 ```
 
 ### 1.6 Deploy
@@ -84,7 +84,7 @@ npx wrangler d1 execute csgoprice --file=schema.sql --remote
 npx wrangler deploy
 ```
 
-Ghi lại **URL Worker** in ra ở cuối (dạng `https://csgoprice.<subdomain>.workers.dev`). Nếu chưa thấy URL, vào Cloudflare dashboard → **Workers & Pages** → chọn worker → lấy URL ở mục "Preview" hoặc "Custom Domains". Lần đầu có thể cần bật subdomain `*.workers.dev`.
+Ghi lại **URL Worker** in ra ở cuối (dạng `https://csgoemprice.<subdomain>.workers.dev`). Nếu chưa thấy URL, vào Cloudflare dashboard → **Workers & Pages** → chọn worker → lấy URL ở mục "Preview" hoặc "Custom Domains". Lần đầu có thể cần bật subdomain `*.workers.dev`.
 
 ### 1.7 Trỏ webhook Telegram về Worker
 

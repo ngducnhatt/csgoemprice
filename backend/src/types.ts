@@ -70,8 +70,11 @@ export interface Env {
   CSE_API_KEY?: string;
   CSE_DEVICE_UUID: string;
   DASHBOARD_URL?: string;
-  SESSION_SECRET?: string;
+  SESSION_SECRET: string;
   DEBUG?: string;
+  DEBUG_SECRET?: string;
+  /** Turnstile secret key for captcha verification (optional). */
+  TURNSTILE_SECRET_KEY?: string;
   /** Số card tối đa gửi mỗi lần cron chạy (né CPU limit). */
   MAX_CARDS_PER_RUN?: string;
   /** URL công khai của worker (scheduled() gọi lại qua public URL). */
