@@ -83,7 +83,8 @@ Deploy lên Vercel: import repo → root directory = `frontend`, rồi set 2 env
 
 | Route | Mô tả |
 |---|---|
-| `POST /api/auth/login` | Đăng nhập bằng username Telegram (user đã `/start` bot) → trả session `token` |
+| `POST /api/auth/challenge` | Tạo deep-link login một lần theo username |
+| `GET /api/auth/challenge/:nonce` | Poll challenge; chỉ trả session sau khi đúng Telegram user nhấn Start |
 | `GET/PATCH /api/me` | Thông tin + cập nhật currency |
 | `GET/POST /api/filters` | List / tạo filter |
 | `PATCH/DELETE /api/filters/:id` | Sửa / xoá filter |

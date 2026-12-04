@@ -92,11 +92,15 @@ async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
 }
 
 export const api = {
-  login: (username: string, turnstileToken?: string) =>
-    req<{ token: string; user: { id: number; username: string | null } }>('/api/auth/login', 'POST', {
+  createLoginChallenge: (username: string, turnstileToken?: string) =>
+    req<{ nonce: string; expiresAt: number; deepLink: string }>('/api/auth/challenge', 'POST', {
       username,
       turnstile_token: turnstileToken,
     }),
+  pollLoginChallenge: (nonce: string) =>
+    req<{ status: 'pending' | 'verified'; token?: string; user?: { id: number; username: string | null; delivery_error?: string | null } }>(
+      `/api/auth/challenge/${encodeURIComponent(nonce)}`,
+    ),
   me: () => req<{ user: User }>('/api/me'),
   updateMe: (b: { currency?: Currency }) => req<{ user: User }>('/api/me', 'PATCH', b),
   filters: () => req<{ filters: Filter[] }>('/api/filters'),

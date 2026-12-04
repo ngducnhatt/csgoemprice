@@ -39,6 +39,16 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS auth_challenges (
+  nonce       TEXT PRIMARY KEY,
+  user_id     INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  verified_at INTEGER,
+  consumed_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_challenges_expiry ON auth_challenges(expires_at);
+
 -- Item đã thấy/gửi theo TỪNG user + giá tại lần thông báo gần nhất.
 -- Giá khác đi (và item vẫn khớp filter) => gửi thông báo lại.
 -- price = NULL: đã thấy nhưng chưa từng gửi (dữ liệu cũ) — lần cron sau ghi giá hiện tại.

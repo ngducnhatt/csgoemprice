@@ -29,10 +29,10 @@ CSE_DEVICE_UUID = "6f9c3e2a-7b1d-4a5e-9c8f-2d3e4f5a6b7c"
 # URL dashboard Vercel (để lệnh /link và /start); bỏ trống nếu chưa có
 DASHBOARD_URL = "https://csgoemprice.vercel.app"
 
-# Secret (TELEGRAM_BOT_TOKEN, CSE_API_KEY, CRON_SECRET) KHÔNG đặt ở đây.
+# Secret (TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, CSE_API_KEY,
+# SESSION_SECRET, CRON_SECRET, DEBUG_SECRET) KHÔNG đặt ở đây.
 # Local: đặt trong backend/.dev.vars (đã gitignore). Deploy: npx wrangler secret put <TÊN>
-# (Tuỳ chọn) username bot, không có @. Bỏ trống worker tự lấy qua getMe và cache vào D1.
-# TELEGRAM_BOT_USERNAME = "mydeals_bot"
+# TELEGRAM_BOT_USERNAME là bắt buộc cho deep-link đăng nhập.
 DEBUG = "false"   # bật "true" để dùng /debug/* khi test local
 # Secret để bảo vệ debug endpoints (bắt buộc nếu DEBUG=true)
 # DEBUG_SECRET = "your-debug-secret-here"

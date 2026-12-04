@@ -1,5 +1,5 @@
 import type { Currency, Env } from './types';
-import { initSchema, upsertUser } from './store';
+import { initSchema, upsertUser, verifyLoginChallenge } from './store';
 import { renderDealCard } from './card';
 import { fmt, resolveCurrency } from './currency';
 
@@ -247,19 +247,26 @@ export async function handleTelegramWebhook(env: Env, body: TgUpdate): Promise<v
   const text = (msg.text ?? '').trim();
   if (!text.startsWith('/')) return;
 
-  const [rawCmd] = text.split(/\s+/);
+  const [rawCmd, startPayload] = text.split(/\s+/);
   const cmd = rawCmd.split('@')[0];
   switch (cmd) {
     case '/start': {
       await upsertUser(env, { telegram_user_id: uid, username, chat_id: chatId });
+      let loginConfirmed = false;
+      if (startPayload?.startsWith('login_')) {
+        const nonce = startPayload.slice('login_'.length);
+        if (/^[0-9a-f-]{36}$/i.test(nonce)) {
+          loginConfirmed = await verifyLoginChallenge(env, nonce, uid);
+        }
+      }
 
       await sendMessage(
         env,
         chatId,
-        '👋 Đã kết nối! Giờ bạn có thể đăng nhập dashboard bằng username Telegram' +
-          (username ? ` @${username}` : ' của bạn') +
-          '.' +
-          (env.DASHBOARD_URL ? `\n\n🌐 ${env.DASHBOARD_URL}` : ''),
+        loginConfirmed
+          ? '✅ Đã xác nhận đăng nhập dashboard. Bạn có thể quay lại trình duyệt.'
+          : '👋 Đã kết nối! Giờ bạn có thể tạo filter và nhận thông báo deal.' +
+              (env.DASHBOARD_URL ? `\n\n🌐 ${env.DASHBOARD_URL}` : ''),
       );
       return;
     }

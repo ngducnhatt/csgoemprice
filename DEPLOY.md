@@ -58,19 +58,25 @@ Copy kết quả, thay trong `wrangler.toml`:
 CSE_DEVICE_UUID = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 ```
 
-### 1.4 Điền token & API key
+### 1.4 Cấu hình token, API key và secret
 
-Mở `wrangler.toml`, trong mục `[vars]` điền:
+Không đặt credential trong `wrangler.toml`. Dùng Wrangler secrets:
 
-```toml
-TELEGRAM_BOT_TOKEN = "123456:ABC..."   # token bot từ @BotFather
-# TELEGRAM_BOT_USERNAME = "mydeals_bot" # tuỳ chọn; bỏ trống worker tự lấy qua getMe
-CSE_API_KEY = ""                        # tuỳ chọn: API key CSGOEmpire
+```bash
+npx wrangler secret put TELEGRAM_BOT_TOKEN
+npx wrangler secret put TELEGRAM_BOT_USERNAME
+npx wrangler secret put CSE_API_KEY
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put CRON_SECRET
 ```
 
-> Không cần `wrangler secret put`. `CSE_API_KEY` để trống vẫn chạy (chế độ guest, `per_page` tối đa 200). Có key thì 2500 — bớt request hơn.
->
-> ⚠️ Vì token/khóa nằm ở file `wrangler.toml`, đừng đẩy repo chứa giá trị thật lên GitHub public (nếu cần, thêm `wrangler.toml` vào `.gitignore`).
+`DEBUG_SECRET` chỉ cấu hình khi cần debug và phải đồng thời đặt `DEBUG = "true"`:
+
+```bash
+npx wrangler secret put DEBUG_SECRET
+```
+
+`CSE_API_KEY` để trống vẫn chạy ở chế độ guest, nhưng có key sẽ dùng `per_page=2500` và giảm số request. Không commit bất kỳ secret nào vào repository.
 
 ### 1.5 Khởi tạo bảng D1
 

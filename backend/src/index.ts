@@ -10,6 +10,10 @@ import api from './api';
 
 const app = new Hono<{ Bindings: Env }>();
 
+function hasSecret(provided: string | undefined, expected: string | undefined): boolean {
+  return Boolean(expected) && Boolean(provided) && provided === expected;
+}
+
 // Khởi tạo schema D1 (idempotent) — chạy khi cần thiết.
 app.use('*', async (c, next) => {
   await initSchema(c.env);
@@ -47,7 +51,7 @@ app.get('/health', (c) => c.json({ ok: true }));
 
 // Debug (chỉ khi DEBUG_SECRET được set): gửi 3 deal đầu tới chat_id để test luồng fetch -> gửi Telegram.
 app.get('/debug/notify', async (c) => {
-  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
+  if (c.env.DEBUG !== 'true' || !hasSecret(c.req.query('secret'), c.env.DEBUG_SECRET)) return c.json({ error: 'debug disabled' }, 403);
   const chatId = parseInt(c.req.query('chat_id') ?? '', 10);
   if (!chatId) return c.json({ error: 'chat_id required' }, 400);
   try {
@@ -79,7 +83,7 @@ app.get('/debug/notify', async (c) => {
 // Debug (chỉ khi DEBUG_SECRET được set): đốt CPU theo từng tick (mỗi tick ~2M vòng lặp) để
 // đo ngân sách CPU thực tế của invocation — xem wrangler tail để biết chết ở tick nào.
 app.get('/debug/cpuburn', async (c) => {
-  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
+  if (c.env.DEBUG !== 'true' || !hasSecret(c.req.query('secret'), c.env.DEBUG_SECRET)) return c.json({ error: 'debug disabled' }, 403);
   const n = Math.min(parseInt(c.req.query('n') ?? '30', 10) || 30, 300);
   const k = Math.min(parseInt(c.req.query('k') ?? '2', 10) || 2, 20); // triệu vòng/tick
   let acc = 0;
@@ -93,7 +97,7 @@ app.get('/debug/cpuburn', async (c) => {
 
 // Debug (chỉ khi DEBUG_SECRET được set): render đúng 1 card, đo từ phía client bằng curl -w time_total.
 app.get('/debug/render1', async (c) => {
-  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
+  if (c.env.DEBUG !== 'true' || !hasSecret(c.req.query('secret'), c.env.DEBUG_SECRET)) return c.json({ error: 'debug disabled' }, 403);
   const items = await fetchTopDeals(c.env, 0, 10);
   const it = items.find((i) => i.icon_url) ?? items[0];
   const iconUrl = itemImageUrl(it.icon_url);
@@ -113,7 +117,7 @@ app.get('/debug/render1', async (c) => {
 // Debug (chỉ khi DEBUG_SECRET được set): đo giới hạn wall-clock của waitUntil trong invocation kiểu
 // request — log tick mỗi 5s, xem wrangler tail để biết nó sống được bao lâu.
 app.get('/debug/wt', async (c) => {
-  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
+  if (c.env.DEBUG !== 'true' || !hasSecret(c.req.query('secret'), c.env.DEBUG_SECRET)) return c.json({ error: 'debug disabled' }, 403);
   c.executionCtx.waitUntil(
     (async () => {
       for (let i = 0; i < 24; i++) {
@@ -127,7 +131,7 @@ app.get('/debug/wt', async (c) => {
 
 // Debug (chỉ khi DEBUG_SECRET được set): đo CPU thực tế của từng phần trong luồng cron.
 app.get('/debug/perf', async (c) => {
-  if (c.req.query('secret') !== c.env.DEBUG_SECRET) return c.json({ error: 'debug disabled' }, 403);
+  if (c.env.DEBUG !== 'true' || !hasSecret(c.req.query('secret'), c.env.DEBUG_SECRET)) return c.json({ error: 'debug disabled' }, 403);
   const out: Record<string, unknown> = {};
 
   // 0) Control: vòng lặp thuần CPU để xác minh đồng hồ + tốc độ CPU.
@@ -193,7 +197,7 @@ app.post('/telegram', async (c) => {
 // chỉ public-URL self-fetch từ scheduled context mới qua được guard 1042).
 // Chạy phase 1 (fetch/parse/match) rồi trả về danh sách card cho scheduled() fan-out.
 app.get('/internal/cron', async (c) => {
-  if (c.req.header('x-cron-secret') !== c.env.CRON_SECRET) return c.json({ error: 'forbidden' }, 403);
+  if (!hasSecret(c.req.header('x-cron-secret') ?? undefined, c.env.CRON_SECRET)) return c.json({ error: 'forbidden' }, 403);
   try {
     const jobs = await handleCron(c.env);
     return c.json({ ok: true, count: jobs.length, jobs });
@@ -205,7 +209,7 @@ app.get('/internal/cron', async (c) => {
 // Gửi 1 card deal trong invocation riêng (render ~1-4s CPU, mỗi invocation có
 // ngân sách CPU riêng nên không thể gộp nhiều card vào 1 invocation).
 app.post('/internal/send', async (c) => {
-  if (c.req.header('x-cron-secret') !== c.env.CRON_SECRET) return c.json({ error: 'forbidden' }, 403);
+  if (!hasSecret(c.req.header('x-cron-secret') ?? undefined, c.env.CRON_SECRET)) return c.json({ error: 'forbidden' }, 403);
   const b = (await c.req.json()) as SendPayload;
   if (!b.chatId || !b.itemId) return c.json({ error: 'invalid payload' }, 400);
   // Tỷ giá & tiền tệ lấy lúc gửi -> caption và ảnh card luôn khớp với lựa chọn hiện tại.

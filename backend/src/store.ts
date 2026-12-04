@@ -38,6 +38,14 @@ const SCHEMA_STATEMENTS = [
     key TEXT PRIMARY KEY,
     value TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS auth_challenges (
+    nonce TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    verified_at INTEGER,
+    consumed_at INTEGER
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_auth_challenges_expiry ON auth_challenges(expires_at)`,
   `CREATE TABLE IF NOT EXISTS sent_items (
     user_id INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
@@ -50,7 +58,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_notifications_dedup ON notifications(user_id, item_id, market_value)`,
 ];
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA_VERSION_KEY = 'schema_version';
 
 async function getSchemaVersion(env: Env): Promise<number> {
@@ -167,6 +175,48 @@ export async function tryAcquireLease(env: Env, key: string, ttlMs: number): Pro
     .bind(key, String(now + ttlMs), now)
     .run();
   return (res.meta?.changes ?? 0) > 0;
+}
+
+// ---------- login challenges ----------
+const LOGIN_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
+export async function createLoginChallenge(env: Env, userId: number): Promise<{ nonce: string; expiresAt: number }> {
+  const nonce = crypto.randomUUID();
+  const expiresAt = Date.now() + LOGIN_CHALLENGE_TTL_MS;
+  await env.DB.prepare(
+    'INSERT INTO auth_challenges (nonce, user_id, expires_at) VALUES (?, ?, ?)',
+  )
+    .bind(nonce, userId, expiresAt)
+    .run();
+  return { nonce, expiresAt };
+}
+
+/** Đánh dấu challenge đã được xác nhận bởi đúng Telegram user, chỉ cho phép một lần. */
+export async function verifyLoginChallenge(env: Env, nonce: string, telegramUserId: number): Promise<boolean> {
+  const res = await env.DB.prepare(
+    `UPDATE auth_challenges
+     SET verified_at = ?
+     WHERE nonce = ? AND user_id = ? AND expires_at > ? AND verified_at IS NULL AND consumed_at IS NULL`,
+  )
+    .bind(Date.now(), nonce, telegramUserId, Date.now())
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+
+export async function consumeLoginChallenge(
+  env: Env,
+  nonce: string,
+): Promise<{ userId: number } | null> {
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    `UPDATE auth_challenges
+     SET consumed_at = ?
+     WHERE nonce = ? AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at > ?
+     RETURNING user_id`,
+  )
+    .bind(now, nonce, now)
+    .first<{ user_id: number }>();
+  return row ? { userId: row.user_id } : null;
 }
 
 // ---------- users ----------

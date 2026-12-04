@@ -501,8 +501,32 @@ function LoginScreen({
     const [username, setUsername] = useState('');
     const [busy, setBusy] = useState(false);
     const [loginError, setLoginError] = useState('');
+    const [deepLink, setDeepLink] = useState('');
+    const [challengeNonce, setChallengeNonce] = useState('');
     const turnstileRef = useRef<HTMLDivElement>(null);
     const [turnstileToken, setTurnstileToken] = useState('');
+
+    useEffect(() => {
+        if (!challengeNonce) return;
+        let stopped = false;
+        const poll = async () => {
+            try {
+                const result = await api.pollLoginChallenge(challengeNonce);
+                if (stopped || result.status !== 'verified' || !result.token) return;
+                stopped = true;
+                setToken(result.token);
+                await onLoggedIn();
+            } catch {
+                // Retry on the next interval; the challenge remains valid for 5 minutes.
+            }
+        };
+        void poll();
+        const timer = window.setInterval(() => void poll(), 2000);
+        return () => {
+            stopped = true;
+            window.clearInterval(timer);
+        };
+    }, [challengeNonce, onLoggedIn]);
 
     const resetTurnstile = () => {
         if (turnstileRef.current && (window as any).turnstile) {
@@ -524,17 +548,16 @@ function LoginScreen({
         setBusy(true);
         setLoginError('');
         try {
-            const r = await api.login(value, turnstileToken);
-            setToken(r.token);
-            await onLoggedIn();
+            const r = await api.createLoginChallenge(value, turnstileToken);
+            setDeepLink(r.deepLink);
+            setChallengeNonce(r.nonce);
         } catch (err) {
-            // Chưa từng /start -> sang trang hướng dẫn kết nối bot.
             if (err instanceof ApiError && err.code === 'not_started') {
                 window.location.href = `/connect?u=${encodeURIComponent(value)}`;
                 return;
             }
             setLoginError(
-                err instanceof Error ? err.message : 'Đăng nhập thất bại',
+                err instanceof Error ? err.message : 'Không tạo được yêu cầu đăng nhập',
             );
             resetTurnstile();
         } finally {
@@ -564,9 +587,8 @@ function LoginScreen({
                 <BrandMark big />
                 <h1 className="screen-title">csgoemprice</h1>
                 <p className="login-sub">
-                    Nhập username Telegram để vào dashboard. Telegram chỉ cho
-                    bot nhắn tin với người đã mở bot và nhấn <b>/start</b> một
-                    lần.
+                    Nhập username Telegram, sau đó mở deep-link và nhấn <b>Start</b>
+                    để xác nhận bạn là chủ tài khoản.
                 </p>
 
                 <form className="login-form" onSubmit={submit}>
@@ -612,9 +634,18 @@ function LoginScreen({
                         type="submit"
                         disabled={busy || !username.trim() || (hasTurnstile && !turnstileToken)}
                     >
-                        {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+                        {busy ? 'Đang tạo liên kết…' : 'Tạo liên kết xác nhận'}
                     </button>
                 </form>
+
+                {deepLink && (
+                    <div className="login-hint">
+                        <p>Mở liên kết này trong Telegram và nhấn Start. Trang sẽ tự đăng nhập sau khi xác nhận.</p>
+                        <a className="btn btn-accent btn-block" href={deepLink} target="_blank" rel="noreferrer">
+                            Mở Telegram để xác nhận
+                        </a>
+                    </div>
+                )}
 
                 {shownError && (
                     <p className="login-error" role="alert">

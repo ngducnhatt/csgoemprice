@@ -5,7 +5,9 @@ import { convertCoins, resolveCurrency } from './currency';
 import { searchItemNames, getFreshRates } from './csgoempire';
 import { getRates } from './cron';
 import {
+  consumeLoginChallenge,
   createFilter,
+  createLoginChallenge,
   deleteFilter,
   findUserByUsername,
   getUser,
@@ -73,50 +75,51 @@ api.use('/api/*', async (c, next) => {
   await next();
 });
 
-// Đăng nhập bằng username Telegram: chỉ chấp nhận tài khoản đã nhấn /start cho bot
-// (đã có chat_id) để bot chắc chắn gửi được thông báo.
-api.post('/api/auth/login', async (c) => {
+// Tạo challenge đăng nhập. Username chỉ dùng để tìm user; session chỉ cấp sau khi
+// chính Telegram user đó mở deep-link và gửi /start kèm nonce.
+api.post('/api/auth/challenge', async (c) => {
   const ip = c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for') ?? 'unknown';
   if (!checkRateLimit(ip)) {
-    return c.json({ error: 'Quá nhiều yêu cầu đăng nhập. Vui lòng thử lại sau 1 phút.' }, 429);
+    return c.json({ error: 'Quá nhiều yêu cầu. Vui lòng thử lại sau 1 phút.' }, 429);
   }
   const body = await c.req
     .json<{ username?: string; turnstile_token?: string }>()
     .catch(() => ({ username: '', turnstile_token: '' }));
   const raw = (body.username ?? '').trim().replace(/^@+/, '');
-  if (!raw) return c.json({ error: 'Nhập username Telegram của bạn' }, 400);
-  if (!/^[a-zA-Z0-9_]{3,32}$/.test(raw)) {
-    return c.json({ error: 'Username không hợp lệ (chỉ chữ, số, dấu _)' }, 400);
+  if (!raw || !/^[a-zA-Z0-9_]{3,32}$/.test(raw)) {
+    return c.json({ error: 'Username Telegram không hợp lệ' }, 400);
   }
 
-  // Verify Turnstile if configured
-  const turnstileToken = body.turnstile_token ?? '';
-  const turnstileValid = await verifyTurnstile(c.env, turnstileToken, ip);
-  if (!turnstileValid) {
-    return c.json({ error: 'Xác minh Turnstile thất bại. Vui lòng thử lại.' }, 400);
-  }
+  const turnstileValid = await verifyTurnstile(c.env, body.turnstile_token ?? '', ip);
+  if (!turnstileValid) return c.json({ error: 'Xác minh Turnstile thất bại.' }, 400);
 
   const user = await findUserByUsername(c.env, raw);
   if (!user) {
-    return c.json(
-      {
-        error:
-          'Không tìm thấy tài khoản. Mở bot Telegram và nhấn /start trước, sau đó thử lại.',
-        code: 'not_started',
-      },
-      404,
-    );
+    return c.json({ error: 'Không tìm thấy tài khoản. Hãy mở bot và nhấn /start trước.', code: 'not_started' }, 404);
   }
+  const botUsername = c.env.TELEGRAM_BOT_USERNAME?.replace(/^@+/, '');
+  if (!botUsername) return c.json({ error: 'Bot chưa cấu hình TELEGRAM_BOT_USERNAME.' }, 503);
 
+  const challenge = await createLoginChallenge(c.env, user.telegram_user_id);
+  return c.json({
+    nonce: challenge.nonce,
+    expiresAt: challenge.expiresAt,
+    deepLink: `https://t.me/${botUsername}?start=login_${challenge.nonce}`,
+  });
+});
+
+api.get('/api/auth/challenge/:nonce', async (c) => {
+  const nonce = c.req.param('nonce');
+  if (!/^[0-9a-f-]{36}$/i.test(nonce)) return c.json({ error: 'invalid challenge' }, 400);
+  const claim = await consumeLoginChallenge(c.env, nonce);
+  if (!claim) return c.json({ status: 'pending' });
+  const user = await getUser(c.env, claim.userId);
+  if (!user) return c.json({ status: 'pending' });
   const token = await signSession(user.telegram_user_id, sessionSecret(c.env));
   return c.json({
+    status: 'verified',
     token,
-    user: {
-      id: user.telegram_user_id,
-      username: user.username,
-      // Có thể đã chặn bot từ trước -> dashboard hiện cảnh báo ngay sau khi đăng nhập.
-      delivery_error: user.delivery_error ?? null,
-    },
+    user: { id: user.telegram_user_id, username: user.username, delivery_error: user.delivery_error ?? null },
   });
 });
 

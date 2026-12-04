@@ -268,7 +268,8 @@ Quy tắc khớp (`matchItem`):
 | `/health` | GET | Kiểm tra sống |
 | `/cron` | — | Poll deals + diff + match + gửi Telegram |
 | `/telegram` | POST | Webhook Telegram Bot |
-| `/api/auth/login` | POST | Đăng nhập bằng username Telegram (user đã `/start` bot) → session token |
+| `/api/auth/challenge` | POST | Tạo deep-link login một lần theo username |
+| `/api/auth/challenge/:nonce` | GET | Poll challenge, chỉ cấp session sau khi Telegram xác nhận |
 | `/api/me` | GET/PATCH | Thông tin + cài đặt currency |
 | `/api/filters` | GET/POST | List / tạo filter |
 | `/api/filters/:id` | PATCH/DELETE | Sửa / xoá / bật-tắt |
@@ -322,7 +323,9 @@ DASHBOARD_URL = "https://<app>.vercel.app"
 
 - Next.js (App Router) + TypeScript. Đăng nhập bằng **username Telegram** (không dùng QR/Login Widget).
   1. Người dùng nhấn `/start` cho bot → webhook lưu username + chat_id vào D1.
-  2. Dashboard gọi `POST /api/auth/login` với username → tìm user đã có chat_id → cấp session token HMAC (7 ngày).
+  2. Dashboard gọi `POST /api/auth/challenge` với username → nhận deep-link chứa nonce dùng một lần.
+  3. Người dùng mở deep-link trong Telegram; bot xác nhận đúng Telegram user và đánh dấu nonce.
+  4. Dashboard poll challenge rồi nhận session token HMAC (7 ngày).
 - Trang: `/` (quản lý filter + chọn currency + ngắt kết nối bot), `/connect` (hướng dẫn mở bot khi chưa `/start`).
 - Không query D1 trực tiếp; mọi thứ qua Worker `/api/*`.
 

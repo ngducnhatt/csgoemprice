@@ -15,6 +15,30 @@ export default function ConnectPage() {
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [deepLink, setDeepLink] = useState('');
+  const [challengeNonce, setChallengeNonce] = useState('');
+
+  useEffect(() => {
+    if (!challengeNonce) return;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const result = await api.pollLoginChallenge(challengeNonce);
+        if (stopped || result.status !== 'verified' || !result.token) return;
+        stopped = true;
+        setToken(result.token);
+        window.location.href = '/';
+      } catch {
+        // Retry on the next interval while the challenge is valid.
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 2000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [challengeNonce]);
 
   useEffect(() => {
     const u = (new URLSearchParams(window.location.search).get('u') ?? '')
@@ -32,13 +56,13 @@ export default function ConnectPage() {
     setBusy(true);
     setError('');
     try {
-      const r = await api.login(username);
-      setToken(r.token);
-      window.location.href = '/';
+      const r = await api.createLoginChallenge(username);
+      setDeepLink(r.deepLink);
+      setChallengeNonce(r.nonce);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'not_started') {
         setError(
-          'Vẫn chưa thấy kết nối. Trong Telegram, hãy mở bot, nhấn nút Start (hoặc gửi /start) rồi quay lại bấm Kiểm tra lại.',
+          'Vẫn chưa thấy tài khoản. Hãy mở bot, nhấn Start rồi thử tạo lại liên kết xác nhận.',
         );
       } else {
         setError(e instanceof Error ? e.message : 'Chưa kết nối được, vui lòng thử lại.');
@@ -61,18 +85,25 @@ export default function ConnectPage() {
           <b>/start</b>) cho bot.
         </p>
 
-        <a className="btn btn-accent btn-block connect-cta" href={BOT_URL} target="_blank" rel="noreferrer">
-          <TelegramIcon />
-          Mở Telegram &amp; nhấn Start
-        </a>
+        {deepLink ? (
+          <a className="btn btn-accent btn-block connect-cta" href={deepLink} target="_blank" rel="noreferrer">
+            <TelegramIcon />
+            Mở Telegram để xác nhận
+          </a>
+        ) : (
+          <a className="btn btn-accent btn-block connect-cta" href={BOT_URL} target="_blank" rel="noreferrer">
+            <TelegramIcon />
+            Mở Telegram &amp; nhấn Start
+          </a>
+        )}
 
         <button
           type="button"
           className="btn btn-ghost btn-block connect-cta"
           onClick={() => void check()}
-          disabled={busy || !username}
+          disabled={busy || !username || !!challengeNonce}
         >
-          {busy ? 'Đang kiểm tra…' : 'Tôi đã nhấn Start — Kiểm tra lại'}
+          {busy ? 'Đang tạo liên kết…' : challengeNonce ? 'Đang chờ Telegram xác nhận…' : 'Tạo liên kết xác nhận'}
         </button>
 
         {error && (
