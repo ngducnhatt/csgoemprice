@@ -241,7 +241,11 @@ export default function Home() {
             <div className="xshell">
                 <header className="xhead">
                     <div className="xhead-brand">
-                        <span className="brand-mark" aria-hidden="true" />
+                        <img
+                            className="brand-mark"
+                            src="/csgoempire-logo.svg"
+                            alt="CSGOEmpire"
+                        />
                         <span className="brand-name">csgoemprice</span>
                     </div>
                     <div className="xhead-actions">
@@ -481,12 +485,11 @@ function riseVars(i: number): CSSProperties {
 
 function BrandMark({ big }: { big?: boolean }) {
     return (
-        <span
+        <img
             className="brand-mark"
-            aria-hidden="true"
-            style={
-                big ? { width: 48, height: 48, borderRadius: 14 } : undefined
-            }
+            src="/csgoempire-logo.svg"
+            alt="CSGOEmpire"
+            style={big ? { width: 48, height: 48 } : undefined}
         />
     );
 }

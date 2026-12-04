@@ -7,6 +7,10 @@ const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 export const metadata: Metadata = {
   title: 'csgoemprice',
   description: 'Dashboard quản lý filter theo dõi giá CSGOEmpire',
+  icons: {
+    icon: '/csgoempire-logo.svg',
+    apple: '/csgoempire-logo.svg',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -74,10 +74,11 @@ export default function ConnectPage() {
   return (
     <div className="auth-page">
       <div className="login-card connect-screen">
-        <span
+        <img
           className="brand-mark"
-          aria-hidden="true"
-          style={{ width: 48, height: 48, borderRadius: 14 }}
+          src="/csgoempire-logo.svg"
+          alt="CSGOEmpire"
+          style={{ width: 48, height: 48 }}
         />
         <h1 className="screen-title">Kết nối với bot</h1>
         <p className="login-sub">

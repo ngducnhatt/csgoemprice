@@ -139,32 +139,11 @@ code {
 }
 
 .brand-mark {
-  position: relative;
+  display: block;
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 8px;
-  background: linear-gradient(150deg, #5aa2f7, var(--accent));
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.35) inset,
-    0 2px 10px rgba(26, 115, 232, 0.35);
-}
-
-.brand-mark::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  background: linear-gradient(210deg, transparent 46%, rgba(8, 30, 60, 0.92) 52%);
-  border-radius: inherit;
-}
-
-.topbar .brand-mark {
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: none;
-}
-
-.topbar .brand-mark::after {
-  background: linear-gradient(210deg, transparent 46%, var(--accent) 52%);
+  object-fit: contain;
 }
 
 .brand-name {
@@ -1349,7 +1328,6 @@ label {
 .xhead-brand .brand-mark {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
 }
 
 .xhead-brand .brand-name {
