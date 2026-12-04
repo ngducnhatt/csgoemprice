@@ -6,12 +6,12 @@ Theo dõi danh sách skin trên `https://csgoempire.com/withdraw/steam/market`. 
 
 Đặc điểm:
 - **Cloudflare Worker poll trực tiếp 24/7** (đã xác minh endpoint hoạt động — không bị chặn như lo ngại ban đầu).
-- **Chrome extension chỉ là phụ trợ** (fallback/setup, không phải nguồn dữ liệu chính).
+- **Không sử dụng Chrome extension**; Worker là nguồn dữ liệu duy nhất.
 - **Bot Telegram mở công khai** — ai cũng có thể `/start`.
 - **Đa tiền tệ hiển thị**: coin / USD / EUR / GBP.
 - **Dashboard web (Vercel)** quản lý filter.
 
-Stack: **Cloudflare Workers + D1 + Telegram Bot + Vercel (Next.js)** (+ Chrome Extension tuỳ chọn).
+Stack: **Cloudflare Workers + D1 + Telegram Bot + Vercel (Next.js)**.
 
 ## 1.1 Cấu trúc repo
 
@@ -116,7 +116,7 @@ GET https://csgoempire.com/api/v2/metadata/exchange-rates
 ┌───────────────────────────────────┴─────────────────────────────────────┐
 │                        Cloudflare Worker (bộ não)                       │
 │  /cron ─▶ Fetcher (price_max_above) ─▶ diff item mới ─▶ Matcher ─▶ send │
-│  /telegram (bot webhook)    /api/* (REST cho web)    /ingest (extension)│
+│  /telegram (bot webhook)    /api/* (REST cho web)    /internal/cron    │
 └───────────────────────────────┬─────────────────────────────────────────┘
                                 │ binding
                         ┌───────▼────────┐
@@ -130,11 +130,11 @@ GET https://csgoempire.com/api/v2/metadata/exchange-rates
   Telegram user ◀── sendMessage (deal) ── Worker
   Telegram user ──▶ /start, /help, /link ──▶ Worker webhook
 
-  (tuỳ chọn) Chrome Extension ──▶ POST /ingest (fallback khi Worker bị chặn/sự cố)
+  Cron Worker ──▶ CSGOEmpire API ──▶ matcher ──▶ Telegram
 ```
 
 **Nguyên tắc:**
-- **Worker là nguồn poll chính 24/7.** Extension chỉ là **fallback** (nếu sau này endpoint bị chặn lại, extension chạy trên IP/cookie người dùng sẽ góp dữ liệu).
+- **Worker là nguồn poll duy nhất 24/7**, chạy mỗi phút với cache tỷ giá, cooldown 429 và lease chống chạy chồng.
 - D1 = nguồn dữ liệu duy nhất. Identity duy nhất = `telegram_user_id`.
 
 ---
@@ -186,7 +186,6 @@ CREATE TABLE users (
   username         TEXT,
   chat_id          INTEGER NOT NULL,
   currency         TEXT DEFAULT 'coin',   -- coin | usd | eur | gbp
-  ingest_token     TEXT UNIQUE,           -- (extension fallback) token per-user
   last_ingest_at   TEXT,
   is_active        INTEGER DEFAULT 1,
   is_admin         INTEGER DEFAULT 0,
@@ -269,7 +268,6 @@ Quy tắc khớp (`matchItem`):
 | `/health` | GET | Kiểm tra sống |
 | `/cron` | — | Poll deals + diff + match + gửi Telegram |
 | `/telegram` | POST | Webhook Telegram Bot |
-| `/ingest` | POST | (fallback) nhận snapshot từ extension |
 | `/api/auth/login` | POST | Đăng nhập bằng username Telegram (user đã `/start` bot) → session token |
 | `/api/me` | GET/PATCH | Thông tin + cài đặt currency |
 | `/api/filters` | GET/POST | List / tạo filter |
@@ -330,13 +328,10 @@ DASHBOARD_URL = "https://<app>.vercel.app"
 
 ---
 
-## 10. Chrome Extension (PHỤ TRỢ, tuỳ chọn)
+## 10. Triển khai và mở rộng
 
-Vì Worker đã poll trực tiếp được, extension **không bắt buộc**. Chỉ dùng khi:
-- Endpoint bị chặn lại / rate-limit → extension (chạy trên IP/cookie người dùng) làm nguồn fallback qua `POST /ingest`.
-- Cần capture URL item chính xác hoặc dữ liệu bổ sung.
-
-Thiết kế (nếu làm): MV3, `host_permissions: ["https://csgoempire.com/*"]`, `chrome.alarms` mỗi 4 phút, fetch `trading/items` với `credentials:'include'`, đẩy lên `/ingest` kèm `X-Ingest-Token` (pairing qua `/start`).
+Worker poll trực tiếp mỗi phút; D1 snapshot dùng chung cho toàn bộ user/filter. Tỷ giá cache 5 phút,
+429 đặt cooldown cho toàn hệ thống, và lease 55 giây ngăn hai vòng cron gọi API chồng nhau.
 
 ---
 
@@ -347,7 +342,7 @@ Thiết kế (nếu làm): MV3, `host_permissions: ["https://csgoempire.com/*"]`
 - **Phase 2 — Bot đa user**: `/start`, tạo filter qua hội thoại, `matchItem` local, chống lạm dụng.
 - **Phase 3 — Tiền tệ**: `fx_rates` + cron refresh + `/settings` chọn coin/USD/EUR/GBP.
 - **Phase 4 — Dashboard Vercel**: login + builder filter + lịch sử deals.
-- **Phase 5 — (tuỳ chọn) Extension fallback + hoàn thiện**: prune `seen_items`, retry/backoff, monitoring.
+- **Phase 5 — Hoàn thiện vận hành**: prune `sent_items`, retry/backoff, monitoring và giới hạn throughput.
 
 ---
 
@@ -355,9 +350,9 @@ Thiết kế (nếu làm): MV3, `host_permissions: ["https://csgoempire.com/*"]`
 
 | Rủi ro | Mức | Giảm thiểu |
 |---|---|---|
-| Endpoint bị chặn/thay đổi sau này | Thấp–Trung | Header đúng + extension fallback; giám sát lỗi và cảnh báo admin. |
+| Endpoint bị chặn/thay đổi sau này | Thấp–Trung | Header đúng, API key, cooldown/backoff và giám sát lỗi. |
 | Poll 10.000 item quá nặng | Thấp | Chỉ fetch `price_max_above` (deals); cap số trang; per_page lớn. |
-| Rate-limit từ CSGOEmpire | Trung bình | 3–5 phút/lần, 1 luồng poll, backoff khi 429/403. |
+| Rate-limit từ CSGOEmpire | Trung bình | 1 request poll/phút, cache tỷ giá, 1 lease poll, cooldown khi 429/403. |
 | Telegram rate-limit | Thấp | Gửi tuần tự + delay, giới hạn filter/user. |
 | Bùng nổ tin nhắn lần đầu | Cao nếu không xử lý | Baseline lần đầu: ghi `seen_items`, không gửi. |
 | Tỷ giá coin thay đổi theo trang | Thấp | Dùng chính endpoint `metadata/exchange-rates` của trang, refresh 1/ngày. |

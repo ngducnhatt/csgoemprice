@@ -3,6 +3,7 @@ import type { Currency, Env, FilterConditions } from './types';
 import { sessionSecret, signSession, verifySession } from './auth';
 import { convertCoins, resolveCurrency } from './currency';
 import { searchItemNames, getFreshRates } from './csgoempire';
+import { getRates } from './cron';
 import {
   createFilter,
   deleteFilter,

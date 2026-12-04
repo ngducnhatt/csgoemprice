@@ -36,12 +36,40 @@ type Params = Record<string, string | number | undefined>;
  */
 const PRICE_UNIT = 100;
 
-function toCoins(it: CsgoItem): CsgoItem {
+export function toCoins(it: CsgoItem): CsgoItem {
   return {
     ...it,
     market_value: it.market_value / PRICE_UNIT,
     suggested_price: it.suggested_price / PRICE_UNIT,
   };
+}
+
+/** Tài liệu CSGOEmpire: sau khi nhận 429, mọi endpoint bị chặn trong 60 giây. */
+const DEFAULT_RATE_LIMIT_MS = 60_000;
+const COOLDOWN_KEY = 'csgo_cooldown_until';
+
+export class CsgoRateLimitError extends Error {
+  readonly retryAfterMs: number;
+  constructor(retryAfterMs: number) {
+    super('csgoempire_rate_limited');
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+function retryAfterMs(res: Response): number {
+  const sec = parseInt(res.headers.get('Retry-After') ?? '', 10);
+  return Number.isFinite(sec) && sec > 0 ? sec * 1000 : DEFAULT_RATE_LIMIT_MS;
+}
+
+/** Thời gian còn lại (ms) mà CSGOEmpire còn đang chặn request sau lần 429 gần nhất. */
+export async function csgoCooldownRemainingMs(env: Env): Promise<number> {
+  const until = parseInt((await getMeta(env, COOLDOWN_KEY)) ?? '', 10);
+  return Number.isFinite(until) ? Math.max(0, until - Date.now()) : 0;
+}
+
+/** Ghi nhận 429: lưu thời điểm mở lại để các vòng cron sau không gọi CSGOEmpire vô ích. */
+export async function markCsgoRateLimited(env: Env, e: CsgoRateLimitError): Promise<void> {
+  await setMeta(env, COOLDOWN_KEY, String(Date.now() + e.retryAfterMs));
 }
 
 async function get<T>(path: string, env: Env, params: Params): Promise<T> {
@@ -50,7 +78,7 @@ async function get<T>(path: string, env: Env, params: Params): Promise<T> {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
   }
   const res = await fetch(url.toString(), { headers: headers(env) });
-  if (res.status === 429) throw new Error('csgoempire_rate_limited');
+  if (res.status === 429) throw new CsgoRateLimitError(retryAfterMs(res));
   if (res.status === 403) throw new Error('csgoempire_blocked_403');
   if (!res.ok) throw new Error(`csgoempire_http_${res.status}`);
   return (await res.json()) as T;
@@ -70,11 +98,14 @@ export interface ItemsResponse {
  */
 export async function fetchDeals(env: Env, priceMaxAbove: number, maxPages = 50): Promise<CsgoItem[]> {
   const perPage = env.CSE_API_KEY ? 2500 : 200;
+  // Guest endpoint chỉ cho page nhỏ: giới hạn 3 request/phút để không biến cron
+  // thành một vòng quét toàn bộ market khi chưa cấu hình API key.
+  const pageLimit = env.CSE_API_KEY ? maxPages : Math.min(maxPages, 3);
   const byId = new Map<number, CsgoItem>();
   let page = 1;
   let lastPage = 1;
-  
-  while (page <= maxPages) {
+
+  while (page <= pageLimit) {
     const data = await get<ItemsResponse>('/trading/items', env, {
       page,
       per_page: perPage,
@@ -193,6 +224,9 @@ export async function fetchExchangeRates(env: Env): Promise<ExchangeRates> {
 
 const RATES_KEY = 'exchange_rates';
 const RATES_UPDATED_KEY = 'exchange_rates_updated_at';
+// Tỷ giá không cần gọi lại theo từng vòng cron. Cache 5 phút giảm 5x request
+// tới metadata endpoint trong khi vẫn đủ tươi cho việc quy đổi Telegram.
+const RATES_TTL_MS = 5 * 60 * 1000;
 
 /**
  * Lấy tỷ giá MỚI NHẤT từ chính trang CSGOEmpire mỗi lần kiểm tra thông báo
@@ -200,20 +234,28 @@ const RATES_UPDATED_KEY = 'exchange_rates_updated_at';
  * Fetch lỗi (rate-limit/mạng) -> rơi về bản cache gần nhất để vẫn gửi được.
  */
 export async function getFreshRates(env: Env): Promise<Record<string, number> | undefined> {
+  if ((await csgoCooldownRemainingMs(env)) > 0) return readCachedRates(env);
+  const updatedAt = Date.parse((await getMeta(env, RATES_UPDATED_KEY)) ?? '');
+  if (Number.isFinite(updatedAt) && Date.now() - updatedAt < RATES_TTL_MS) return readCachedRates(env);
   try {
     const data = await fetchExchangeRates(env);
     await setMeta(env, RATES_KEY, JSON.stringify(data));
     await setMeta(env, RATES_UPDATED_KEY, new Date().toISOString());
     return data.rates;
   } catch (e) {
+    if (e instanceof CsgoRateLimitError) await markCsgoRateLimited(env, e);
     console.error('getFreshRates fetch failed, dùng cache cũ', e);
-    const raw = await getMeta(env, RATES_KEY);
-    if (!raw) return undefined;
-    try {
-      const parsed = JSON.parse(raw) as { rates?: Record<string, number> };
-      return parsed.rates;
-    } catch {
-      return undefined;
-    }
+    return readCachedRates(env);
+  }
+}
+
+async function readCachedRates(env: Env): Promise<Record<string, number> | undefined> {
+  const raw = await getMeta(env, RATES_KEY);
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { rates?: Record<string, number> };
+    return parsed.rates;
+  } catch {
+    return undefined;
   }
 }

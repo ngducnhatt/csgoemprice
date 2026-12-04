@@ -45,11 +45,12 @@ const SCHEMA_STATEMENTS = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, item_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_filters_user ON filters(user_id, is_active)`,
+  `CREATE INDEX IF NOT EXISTS idx_filters_active ON filters(is_active, user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_u ON notifications(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_notifications_dedup ON notifications(user_id, item_id, market_value)`,
 ];
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SCHEMA_VERSION_KEY = 'schema_version';
 
 async function getSchemaVersion(env: Env): Promise<number> {
@@ -153,6 +154,19 @@ export async function setMeta(env: Env, key: string, value: string): Promise<voi
   )
     .bind(key, value)
     .run();
+}
+
+/** Lease ngắn để hai scheduled invocation không cùng gọi CSGOEmpire khi cron bị chồng. */
+export async function tryAcquireLease(env: Env, key: string, ttlMs: number): Promise<boolean> {
+  const now = Date.now();
+  const res = await env.DB.prepare(
+    `INSERT INTO meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value
+     WHERE CAST(meta.value AS INTEGER) < ?`,
+  )
+    .bind(key, String(now + ttlMs), now)
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
 }
 
 // ---------- users ----------
@@ -383,6 +397,31 @@ export async function listRecentNotifications(env: Env, uid: number, limit = 10)
   return res.results ?? [];
 }
 
+/** Snapshot khóa dedup cho toàn bộ user/item/giá, dùng một query cho cả vòng cron. */
+export async function listNotificationKeys(env: Env): Promise<Set<string>> {
+  const res = await env.DB.prepare(
+    'SELECT user_id, item_id, market_value FROM notifications WHERE item_id IS NOT NULL',
+  ).all<{ user_id: number; item_id: number; market_value: number }>();
+  const keys = new Set<string>();
+  for (const row of res.results ?? []) keys.add(`${row.user_id}:${row.item_id}:${row.market_value}`);
+  return keys;
+}
+
+/** Đã từng gửi thông báo cho user về đúng item này với đúng giá chưa (dedup theo notifications). */
+export async function hasNotification(
+  env: Env,
+  uid: number,
+  itemId: number,
+  price: number,
+): Promise<boolean> {
+  const row = await env.DB.prepare(
+    'SELECT 1 FROM notifications WHERE user_id = ? AND item_id = ? AND market_value = ? LIMIT 1',
+  )
+    .bind(uid, itemId, price)
+    .first();
+  return !!row;
+}
+
 // ---------- sent_items (item đã thấy/gửi theo từng user + giá lần gửi) ----------
 
 export interface SentEntry {
@@ -420,6 +459,19 @@ export async function markSent(env: Env, uid: number, itemId: number, price: num
     .run();
 }
 
+/** Giá lần gửi gần nhất của 1 item cho user (undefined = chưa thấy, null = đã thấy nhưng chưa gửi). */
+export async function getSentPrice(
+  env: Env,
+  uid: number,
+  itemId: number,
+): Promise<number | null | undefined> {
+  const row = await env.DB.prepare('SELECT price FROM sent_items WHERE user_id = ? AND item_id = ?')
+    .bind(uid, itemId)
+    .first<{ price: number | null }>();
+  if (!row) return undefined;
+  return row.price;
+}
+
 /** Ghi giá quan sát cho item đã thấy nhưng chưa có giá (không gửi thông báo). */
 export async function setSentPriceIfUnknown(
   env: Env,
@@ -446,7 +498,7 @@ export async function baselineSent(
   items: { id: number; price: number }[],
 ): Promise<void> {
   const now = Date.now();
-  const CHUNK = 30; // 30 dòng × 4 tham số = 120 — vẫn dưới giới hạn của D1
+  const CHUNK = 24; // 24 dòng × 4 tham số = 96 — D1 giới hạn 100 tham số mỗi câu lệnh
   const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < items.length; i += CHUNK) {
     const chunk = items.slice(i, i + CHUNK);

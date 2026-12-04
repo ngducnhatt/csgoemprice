@@ -9,9 +9,10 @@ binding = "DB"
 database_name = "csgoemprice"
 database_id = "85e43805-6f89-44e8-83d1-d588b25aa759"
 
-# Poll deals mỗi ~3 phút (điều chỉnh tuỳ ý: */1, */3, */5 ...)
+# Poll một lần/phút. Không chạy sub-minute vì Cloudflare Cron và API upstream
+# không đảm bảo lịch dưới 1 phút; cache/cooldown giữ request upstream an toàn.
 [triggers]
-crons = ["*/3 * * * *"]
+crons = ["* * * * *"]
 
 # Biên dịch wasm (@resvg/resvg-wasm) thành WebAssembly.Module khi bundle
 [[rules]]
@@ -42,7 +43,7 @@ DEBUG = "false"   # bật "true" để dùng /debug/* khi test local
 # Số card tối đa gửi mỗi lần cron chạy (fan-out per-card qua service binding);
 # giới hạn để vòng cron hoàn thành dưới ~20s wall (con bị cancel nếu cha chết).
 # Phần còn lại dồn sang lần sau.
-MAX_CARDS_PER_RUN = "12"
+MAX_CARDS_PER_RUN = "40"
 # URL công khai của worker + secret cho /internal/cron (scheduled() gọi lại qua HTTP
 # để chạy công việc nặng trong ngân sách CPU của request thay vì của cron trigger).
 WORKER_URL = "https://csgoemprice.ngducnhatt.workers.dev"

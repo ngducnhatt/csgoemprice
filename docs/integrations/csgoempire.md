@@ -8,8 +8,8 @@ https://docs.csgoempire.com/
 - [ ] Authentication
 - [ ] Account information
 - [ ] Inventory
-- [ ] Market data
-- [ ] WebSocket
+- [x] Market data (polling `/api/v2/trading/items`)
+- [ ] WebSocket (not used)
 - [ ] Trading
 
 ## API Reference

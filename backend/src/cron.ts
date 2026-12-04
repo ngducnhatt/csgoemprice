@@ -1,20 +1,29 @@
 import type { CsgoItem, Currency, Env, FilterRow, UserRow } from './types';
-import { fetchDeals, getFreshRates } from './csgoempire';
+import {
+  CsgoRateLimitError,
+  csgoCooldownRemainingMs,
+  fetchDeals,
+  getFreshRates,
+  markCsgoRateLimited,
+} from './csgoempire';
 import { filterLabel, matchItem } from './matcher';
 import {
   baselineSent,
-  countSentForUser,
   getMeta,
   listActiveFilters,
   listActiveUsers,
+  listNotificationKeys,
   listSentPrices,
   pruneSent,
   setSentPriceIfUnknown,
+  tryAcquireLease,
 } from './store';
 import { itemImageUrl } from './telegram';
 
 export const RATES_KEY = 'exchange_rates';
-export const DEFAULT_MAX_CARDS_PER_RUN = 12;
+// Mỗi card là 1 subrequest từ scheduled() (+1 cho phase 1). Gói Free giới hạn 50
+// subrequest/invocation, nên mặc định 40 để vẫn chạy được trên Free.
+export const DEFAULT_MAX_CARDS_PER_RUN = 40;
 export const SEND_WAVE_SIZE = 6;
 export const DELIVERY_RETRY_MS = 60 * 60 * 1000;
 export const PRICE_CHANGE_THRESHOLD = 0.001;
@@ -56,8 +65,19 @@ export interface SendPayload {
  * động từ scheduled context — từ fetch context bị guard 1042 chặn).
  */
 export async function handleCron(env: Env): Promise<SendPayload[]> {
+  // Lease 55s: tránh cron phút kế tiếp tạo thêm request upstream nếu vòng trước
+  // đang chậm hoặc Cloudflare giao hai scheduled invocation chồng nhau.
+  if (!(await tryAcquireLease(env, 'cron_lease_until', 55_000))) return [];
+
+  const cooldownMs = await csgoCooldownRemainingMs(env);
+  if (cooldownMs > 0) {
+    console.log(`cron: CSGOEmpire đang rate-limit, bỏ qua (còn ${Math.ceil(cooldownMs / 1000)}s)`);
+    return [];
+  }
+
   // Tỷ giá lấy tươi từ chính CSGOEmpire mỗi lần kiểm tra (fallback cache cũ nếu lỗi).
   await getFreshRates(env);
+  if ((await csgoCooldownRemainingMs(env)) > 0) return [];
 
   const filters = await listActiveFilters(env);
   if (filters.length === 0) return [];
@@ -70,7 +90,12 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   try {
     items = await fetchDeals(env, priceMaxAbove);
   } catch (e) {
-    console.error('fetchDeals failed', e);
+    if (e instanceof CsgoRateLimitError) {
+      await markCsgoRateLimited(env, e);
+      console.warn(`cron: CSGOEmpire 429, tạm dừng ${Math.ceil(e.retryAfterMs / 1000)}s`);
+    } else {
+      console.error('fetchDeals failed', e);
+    }
     return [];
   }
 
@@ -85,26 +110,25 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
   let blockedSkipped = 0;
 
   // Trạng thái "đã thấy/gửi" + giá lần gửi gần nhất, theo từng user.
-  const sent = await listSentPrices(env);
+  const [sent, notifiedKeys] = await Promise.all([listSentPrices(env), listNotificationKeys(env)]);
   const baselined = new Set<number>();
+  const unknown: { user_id: number; item_id: number; price: number }[] = [];
+
+  // Một lần đọc sent_items cho toàn bộ user thay cho COUNT(*) + UPDATE theo từng user.
+  // Điều này giữ số truy vấn gần như không đổi khi tăng lên 400 user.
+  const trackedUsers = new Set<number>();
+  for (const key of sent.keys()) trackedUsers.add(Number(key.slice(0, key.indexOf(':'))));
 
   for (const uid of users.keys()) {
-    const tracked = await countSentForUser(env, uid);
-    if (tracked === 0) {
+    if (!trackedUsers.has(uid)) {
       // User mới: chụp baseline toàn bộ market hiện tại, không gửi gì.
-      await baselineSent(
-        env,
-        uid,
-        items.map((i) => ({ id: i.id, price: i.market_value })),
-      );
+      await baselineSent(env, uid, items.map((i) => ({ id: i.id, price: i.market_value })));
       for (const it of items) sent.set(`${uid}:${it.id}`, it.market_value);
       baselined.add(uid);
-      console.log(`cron: baseline snapshot cho user ${uid} (${items.length} items)`);
       continue;
     }
 
     // Dữ liệu cũ: item đã thấy nhưng chưa lưu giá -> ghi nhận giá hiện tại, không gửi.
-    const unknown: { user_id: number; item_id: number; price: number }[] = [];
     for (const it of items) {
       const key = `${uid}:${it.id}`;
       if (sent.get(key) === null) {
@@ -112,8 +136,8 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
         sent.set(key, it.market_value);
       }
     }
-    if (unknown.length > 0) await setSentPriceIfUnknown(env, unknown);
   }
+  if (unknown.length > 0) await setSentPriceIfUnknown(env, unknown);
 
   // Tất cả user đều vừa baseline -> chưa gửi gì lần này.
   if (users.size > 0 && baselined.size === users.size) {
@@ -121,8 +145,9 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
     return [];
   }
 
-  // Ứng viên gửi: item chưa từng gửi cho user, HOẶC giá đã thay đổi so với lần gửi
-  // gần nhất (và vẫn khớp filter) -> cho thông báo lại.
+  // Ứng viên gửi: MỌI item khớp filter mà user CHƯA từng nhận thông báo (kể cả item
+  // đã list từ lâu). Dedup theo bảng notifications (item + giá) -> không gửi lại cùng
+  // một item với cùng giá; giá đổi -> gửi lại.
   const matches: { user: UserRow; filter: FilterRow; item: CsgoItem }[] = [];
   const seenPairs = new Set<string>();
   for (const item of items) {
@@ -136,14 +161,17 @@ export async function handleCron(env: Env): Promise<SendPayload[]> {
       }
       if (baselined.has(user.telegram_user_id)) continue;
 
-      const key = `${f.user_id}:${item.id}`;
-      const prevPrice = sent.get(key);
-      // Đã gửi với đúng giá này -> bỏ qua. Giá khác (hoặc chưa từng gửi) -> xét tiếp.
-      if (prevPrice != null && Math.abs(prevPrice - price) < PRICE_CHANGE_THRESHOLD) continue;
-
       if (!matchItem(f.conditions, item)) continue;
-      if (seenPairs.has(key)) continue;
-      seenPairs.add(key);
+
+      const pairKey = `${f.user_id}:${item.id}`;
+      const notificationKey = `${f.user_id}:${item.id}:${price}`;
+      if (seenPairs.has(pairKey)) continue;
+      // Dedup theo notifications, không theo sent_items: sent_items còn dùng cho
+      // baseline. Vì vậy item đã list từ lâu nhưng chưa từng gửi cho user vẫn được
+      // gửi ngay nếu hiện tại thỏa filter.
+      if (notifiedKeys.has(notificationKey)) continue;
+      seenPairs.add(pairKey);
+      notifiedKeys.add(notificationKey);
       matches.push({ user, filter: f, item });
     }
   }

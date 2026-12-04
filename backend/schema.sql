@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS sent_items (
   PRIMARY KEY (user_id, item_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_filters_user    ON filters(user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_filters_active ON filters(is_active, user_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_u ON notifications(user_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_sent_item       ON sent_items(item_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_dedup ON notifications(user_id, item_id, market_value);
+CREATE INDEX IF NOT EXISTS idx_sent_item ON sent_items(item_id);

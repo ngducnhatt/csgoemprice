@@ -178,7 +178,7 @@ Mở URL Vercel → nhập username Telegram (đã nhấn `/start` cho bot) → 
 | Đăng nhập được nhưng API trả 401 | Session HMAC hết hạn (7 ngày) hoặc `TELEGRAM_BOT_TOKEN` đổi → đăng nhập lại. |
 | Dashboard báo “Bot không gửi được tin nhắn” | User đã chặn bot / tài khoản bị khoá. Mở bot nhấn Start; cron tự thử lại mỗi giờ. |
 | Log cron: `fetchDeals failed ... rate_limited` | CSGOEmpire chặn/tốc độ khi fetch nhiều trang từ IP Cloudflare. **Thêm `CSE_API_KEY`** (per_page 200 → 2500, còn ~2 request/chu kỳ) — đây là nguyên nhân phổ biến nhất khi dùng filter giảm giá 0%. |
-| Worker trả `csgoempire_blocked_403` | IP datacenter bị CSGOEmpire chặn. Thêm `CSE_API_KEY`; nếu vẫn chặn thì phải đổi vùng/route hoặc dùng extension làm nguồn (chưa triển khai). |
+| Worker trả `csgoempire_blocked_403` | IP datacenter bị CSGOEmpire chặn. Thêm `CSE_API_KEY`; nếu vẫn chặn thì đổi vùng/route hoặc liên hệ nhà cung cấp API. |
 | Cron không chạy | Kiểm tra `[triggers] crons` trong `wrangler.toml`; xem log ở Cloudflare dashboard → worker → Logs. |
 | Không có thông báo | Nhớ **baseline lần đầu** (chu kỳ đầu sau khi có filter chỉ ghi nhận, chưa gửi). Kiểm tra user đã `/start` (có `chat_id`) và filter đang bật. |
 | Dashboard báo lỗi 401 | Phiên hết hạn → đăng xuất, đăng nhập lại. |
